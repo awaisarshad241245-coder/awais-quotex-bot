@@ -1,0 +1,7 @@
+name = "awais-quotex-license"
+main = "license-worker.js"
+compatibility_date = "2026-12-27"
+
+[[kv_namespaces]]
+binding = "LICENSES"
+id = "PASTE_YOUR_KV_NAMESPACE_ID_HERE"

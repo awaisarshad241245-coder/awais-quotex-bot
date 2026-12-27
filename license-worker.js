@@ -1,0 +1,13 @@
+// Cloudflare Worker license API for Awais Quotex Bot.
+// Create a KV namespace named LICENSES and bind it as LICENSES.
+// Set ADMIN_SECRET as a Worker secret. Never put ADMIN_SECRET in the website.
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET,POST,OPTIONS","Access-Control-Allow-Headers":"Content-Type,X-Admin-Secret"};
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...cors,"Content-Type":"application/json"}});
+const makeKey=()=>"AWQ-"+[...crypto.getRandomValues(new Uint8Array(18))].map(x=>x.toString(16).padStart(2,"0")).join("").toUpperCase().match(/.{1,6}/g).join("-");
+export default {async fetch(req,env){if(req.method==="OPTIONS")return new Response(null,{headers:cors});const u=new URL(req.url);try{
+if(u.pathname==="/activate"&&req.method==="POST"){const {key}=await req.json();if(!key)return json({ok:false,message:"License key required"},400);const row=await env.LICENSES.get(key.toUpperCase(),"json");if(!row||row.revoked)return json({ok:false,message:"Invalid or revoked license"},403);if(row.expiresAt&&Date.now()>row.expiresAt)return json({ok:false,message:"License expired"},403);return json({ok:true,plan:"Lifetime",devices:"Unlimited",activated:true});}
+if(u.pathname==="/validate"&&req.method==="POST"){const {key}=await req.json();const row=key?await env.LICENSES.get(key.toUpperCase(),"json"):null;if(!row||row.revoked||(row.expiresAt&&Date.now()>row.expiresAt))return json({ok:false,message:"License inactive"},403);return json({ok:true,plan:"Lifetime",devices:"Unlimited"});}
+if(u.pathname==="/admin/create"&&req.method==="POST"){if(req.headers.get("X-Admin-Secret")!==env.ADMIN_SECRET)return json({ok:false,message:"Unauthorized"},401);const body=await req.json();const count=Math.max(1,Math.min(100,Number(body.count)||1));const keys=[];for(let i=0;i<count;i++){let key=makeKey();await env.LICENSES.put(key,JSON.stringify({createdAt:Date.now(),plan:"lifetime",devices:"unlimited",revoked:false}));keys.push(key);}return json({ok:true,keys});}
+if(u.pathname==="/admin/revoke"&&req.method==="POST"){if(req.headers.get("X-Admin-Secret")!==env.ADMIN_SECRET)return json({ok:false,message:"Unauthorized"},401);const {key}=await req.json();const row=key?await env.LICENSES.get(key.toUpperCase(),"json"):null;if(!row)return json({ok:false,message:"Key not found"},404);row.revoked=true;await env.LICENSES.put(key.toUpperCase(),JSON.stringify(row));return json({ok:true,message:"License revoked"});}
+return json({ok:false,message:"Awais license API"},404);
+}catch(e){return json({ok:false,message:"Server error"},500)}}};
