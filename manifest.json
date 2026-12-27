@@ -1,6 +1,6 @@
 {
-  "name": "Awais Quotex Bot",
-  "short_name": "Awais Bot",
+  "name": "Trade With Abdullah Bot",
+  "short_name": "Abdullah Bot",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
