@@ -1,4 +1,4 @@
-// Cloudflare Worker license API for Awais Quotex Bot.
+// Cloudflare Worker license API for Abdullah Quotex Bot.
 // Create a KV namespace named LICENSES and bind it as LICENSES.
 // Set ADMIN_SECRET as a Worker secret. Never put ADMIN_SECRET in the website.
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET,POST,OPTIONS","Access-Control-Allow-Headers":"Content-Type,X-Admin-Secret"};
