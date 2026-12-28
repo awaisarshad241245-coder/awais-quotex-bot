@@ -847,6 +847,7 @@ async function verifyLicense(key, activate = false) {
 
     localStorage.setItem(LICENSE_KEY, key);
 
+    $("licenseGate").style 
     $("licenseGate").style.display = "none";
     document.body.classList.remove("locked");
 
@@ -903,8 +904,6 @@ function setupLicense() {
     verifyLicense(savedKey, false);
   }
 }
-
-/* ---------------- START APP ---------------- */
 
 function startApp() {
   setupPairs();
