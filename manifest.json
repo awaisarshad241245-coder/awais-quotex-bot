@@ -1,12 +1,12 @@
 {
-  "name": "Trade With Abdullah Bot",
+  "name": "Trade with Abdullah Bot",
   "short_name": "Abdullah Bot",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#091321",
   "theme_color": "#0b1423",
-  "description": "Free offline screenshot and chart analysis assistant",
+  "description": "Screenshot-based educational chart analysis assistant",
   "icons": [
     {
       "src": "icon.svg",
