@@ -1,82 +1,71 @@
 
-/* Trade with Abdullah Bot - Screenshot Analyzer
-   Compatible with current index.html.
-   Screenshot confidence is a heuristic strength score,
-   NOT a measured probability of winning.
-*/
-'use strict';
+/* =========================================================
+   TRADE WITH ABDULLAH BOT
+   Complete app.js replacement
+   Screenshot analysis + balanced CALL/PUT + WAIT
+   Existing local history and lifetime license storage
+========================================================= */
+
+"use strict";
 
 const $ = id => document.getElementById(id);
 
-const LICENSE_API = window.AWAIS_LICENSE_API ||
-'https://awais-quotex-license.awaisarshad241245.workers.dev';
+const LICENSE_API =
+  window.AWAIS_LICENSE_API ||
+  "https://awais-quotex-license.awaisarshad241245.workers.dev";
 
-const HISTORY_KEY = 'aqb_final_history';
-const LICENSE_KEY = 'awq_license_key';
+const HISTORY_KEY = "aqb_final_history";
+const LICENSE_KEY = "awq_license_key";
 
-const pairs = [
-'AUD/CAD OTC','AUD/CHF OTC','AUD/JPY OTC','AUD/NZD OTC','AUD/USD OTC',
-'BRL/USD OTC','CAD/CHF OTC','CAD/JPY OTC','CHF/JPY OTC',
-'EUR/AUD OTC','EUR/CAD OTC','EUR/CHF OTC','EUR/GBP OTC',
-'EUR/JPY OTC','EUR/NZD OTC','EUR/USD OTC',
-'GBP/AUD OTC','GBP/CAD OTC','GBP/CHF OTC','GBP/JPY OTC',
-'GBP/NZD OTC','GBP/USD OTC',
-'NZD/CAD OTC','NZD/CHF OTC','NZD/JPY OTC','NZD/USD OTC',
-'ARS/USD OTC','USD/BDT OTC','USD/CAD OTC','USD/CHF OTC',
-'USD/COP OTC','USD/DZD OTC','USD/EGP OTC','USD/IDR OTC',
-'USD/INR OTC','USD/JPY OTC','USD/MXN OTC','USD/NGN OTC',
-'USD/PHP OTC','USD/PKR OTC','USD/ZAR OTC',
-'Cosmos (ATO/USD) OTC','Avalanche (AVA/USD) OTC',
-'Axie Infinity (AXS/USD) OTC','Bitcoin Cash (BCH/USD) OTC',
-'BNB/USD OTC','Bitcoin (BTC/USD) OTC','Dash (DAS/USD) OTC',
-'Polkadot (DOT/USD) OTC','Ethereum Classic (ETC/USD) OTC',
-'Ethereum (ETH/USD) OTC','Chainlink (LIN/USD) OTC',
-'Litecoin (LTC/USD) OTC','Solana (SOL/USD) OTC',
-'Toncoin (TON/USD) OTC','TRUMP (TRU/USD) OTC',
-'XRP/USD OTC','Zcash (ZEC/USD) OTC',
-'UK Brent Oil OTC','US Crude Oil OTC','Silver OTC','Gold OTC'
+const PAIRS = [
+  "EUR/USD OTC","GBP/USD OTC","GBP/JPY OTC","GBP/NZD OTC",
+  "EUR/GBP OTC","EUR/JPY OTC","EUR/AUD OTC","EUR/CAD OTC",
+  "AUD/USD OTC","AUD/JPY OTC","AUD/CAD OTC","AUD/NZD OTC",
+  "NZD/USD OTC","NZD/JPY OTC","NZD/CAD OTC","USD/JPY OTC",
+  "USD/CHF OTC","USD/CAD OTC","CAD/JPY OTC","CHF/JPY OTC",
+  "GBP/JPY","EUR/USD","GBP/USD","USD/JPY",
+  "Gold","Silver","Bitcoin","Ethereum"
 ];
 
-let imageObject = null;
-let lastAnalysis = null;
-let history = readHistory();
-let pendingRecordId = null;
+let history = [];
+let currentImage = null;
+let lastSignal = null;
+let signalTimer = null;
+let timerRemaining = 0;
 
-function readHistory() {
-  try {
-    const value = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-    return Array.isArray(value) ? value : [];
-  } catch (_) {
-    return [];
-  }
+/* ---------- SAFE STORAGE ---------- */
+
+try {
+  const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+  history = Array.isArray(saved) ? saved : [];
+} catch {
+  history = [];
 }
 
 function saveHistory() {
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 500)));
-  } catch (_) {
-    alert('Phone storage is full; export or clear old history.');
-  }
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
 }
 
+/* ---------- PAIR SELECT ---------- */
+
 function setupPairs() {
-  const select = $('pair');
+  const select = $("pair");
   if (!select) return;
 
-  select.innerHTML = '';
+  select.innerHTML = "";
 
-  pairs.forEach(pair => {
-    const option = document.createElement('option');
+  PAIRS.forEach(pair => {
+    const option = document.createElement("option");
     option.value = pair;
     option.textContent = pair;
     select.appendChild(option);
   });
-
-  select.value = 'EUR/USD OTC';
 }
 
+/* ---------- INDICATORS ---------- */
+
 function ema(values, period) {
-  if (!values.length) return NaN;
+  if (values.length < period) return NaN;
 
   const k = 2 / (period + 1);
   let result = values[0];
@@ -106,670 +95,676 @@ function rsi(values, period = 14) {
   for (let i = period + 1; i < values.length; i++) {
     const change = values[i] - values[i - 1];
 
-    avgGain = (avgGain * (period - 1) + Math.max(0, change)) / period;
-    avgLoss = (avgLoss * (period - 1) + Math.max(0, -change)) / period;
+    avgGain =
+      (avgGain * (period - 1) + Math.max(0, change)) / period;
+
+    avgLoss =
+      (avgLoss * (period - 1) + Math.max(0, -change)) / period;
   }
 
-  if (avgLoss === 0) return avgGain === 0 ? 50 : 100;
+  if (avgLoss === 0) return 100;
+  if (avgGain === 0) return 0;
 
   return 100 - 100 / (1 + avgGain / avgLoss);
 }
 
-function macd(values, fast = 12, slow = 26, signalPeriod = 9) {
-  if (values.length < slow + signalPeriod) {
-    return { line: NaN, signal: NaN, hist: NaN };
+function macd(values) {
+  if (values.length < 35) return NaN;
+
+  const fast = ema(values.slice(-26), 12);
+  const slow = ema(values, 26);
+
+  return fast - slow;
+}
+
+/* ---------- DIRECTION ANALYSIS ---------- */
+
+function analyzePrices(prices, source) {
+  const values = prices.map(Number).filter(Number.isFinite);
+
+  if (values.length < 30) {
+    throw new Error("Kam az kam 30 candle values zaroori hain.");
   }
 
-  const fastLine = [];
-  const slowLine = [];
+  const rsiValue = rsi(values, 14);
+  const ema9 = ema(values, 9);
+  const ema20 = ema(values, 20);
+  const ema50 = ema(values, 50);
+  const ema200 = values.length >= 200 ? ema(values, 200) : NaN;
+  const macdValue = macd(values);
 
-  for (let i = 0; i < values.length; i++) {
-    fastLine.push(ema(values.slice(0, i + 1), fast));
-    slowLine.push(ema(values.slice(0, i + 1), slow));
+  const latest = values[values.length - 1];
+  const previous = values[values.length - 2];
+
+  const recent = values.slice(-6);
+  const older = values.slice(-12, -6);
+
+  const recentAverage =
+    recent.reduce((a, b) => a + b, 0) / recent.length;
+
+  const olderAverage =
+    older.reduce((a, b) => a + b, 0) / older.length;
+
+  let call = 0;
+  let put = 0;
+  const reasons = [];
+
+  // Short trend
+  if (ema9 > ema20 && latest > ema9) {
+    call += 2;
+    reasons.push("Short trend bullish");
+  } else if (ema9 < ema20 && latest < ema9) {
+    put += 2;
+    reasons.push("Short trend bearish");
   }
 
-  const line = fastLine.map((v, i) => v - slowLine[i]);
-  const signal = ema(line, signalPeriod);
+  // Medium trend
+  if (ema20 > ema50) {
+    call += 1;
+    reasons.push("EMA 20 above EMA 50");
+  } else if (ema20 < ema50) {
+    put += 1;
+    reasons.push("EMA 20 below EMA 50");
+  }
+
+  // RSI
+  if (rsiValue >= 52 && rsiValue <= 68) {
+    call += 1;
+    reasons.push("RSI bullish");
+  } else if (rsiValue <= 48 && rsiValue >= 32) {
+    put += 1;
+    reasons.push("RSI bearish");
+  }
+
+  // MACD
+  if (macdValue > 0) {
+    call += 1;
+    reasons.push("MACD positive");
+  } else if (macdValue < 0) {
+    put += 1;
+    reasons.push("MACD negative");
+  }
+
+  // Recent momentum
+  if (recentAverage > olderAverage) {
+    call += 1;
+    reasons.push("Recent momentum upward");
+  } else if (recentAverage < olderAverage) {
+    put += 1;
+    reasons.push("Recent momentum downward");
+  }
+
+  // Last movement
+  if (latest > previous) call += 0.5;
+  if (latest < previous) put += 0.5;
+
+  // Long trend only when enough observations exist
+  if (Number.isFinite(ema200)) {
+    if (latest > ema200) call += 0.5;
+    if (latest < ema200) put += 0.5;
+  }
+
+  const total = call + put;
+  const difference = Math.abs(call - put);
+
+  let direction = "WAIT";
+  let confidence = 0;
+
+  // Conservative filter: no forced direction.
+  if (
+    total >= 3 &&
+    difference >= 2 &&
+    Math.max(call, put) >= 3.5
+  ) {
+    direction = call > put ? "CALL" : "PUT";
+    confidence = Math.round(
+      50 + (difference / Math.max(total, 1)) * 40
+    );
+    confidence = Math.max(50, Math.min(90, confidence));
+  } else {
+    confidence = total
+      ? Math.round(40 + (difference / total) * 15)
+      : 0;
+  }
+
+  const min = Math.min(...values.slice(-20));
+  const max = Math.max(...values.slice(-20));
 
   return {
-    line: line[line.length - 1],
-    signal,
-    hist: line[line.length - 1] - signal
+    direction,
+    confidence,
+    call,
+    put,
+    rsiValue,
+    ema9,
+    ema20,
+    ema50,
+    ema200,
+    macdValue,
+    min,
+    max,
+    source,
+    reasons
   };
 }
 
-// Screenshot candle detection.
-// This estimates candle positions from colored pixels.
-// It cannot guarantee exact OHLC values from every screenshot.
-function extractCandles(img) {
-  const canvas = document.createElement('canvas');
+/* ---------- SCREENSHOT CANDLE EXTRACTION ---------- */
 
-  const scale = Math.min(1, 1500 / img.naturalWidth);
+// Approximate colored candle detection.
+// This cannot recover exact OHLC values from a screenshot.
 
-  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+function extractCandles(image) {
+  const canvas = document.createElement("canvas");
 
-  const ctx = canvas.getContext('2d', {
+  const scale = Math.min(1, 1200 / image.naturalWidth);
+
+  canvas.width = Math.round(image.naturalWidth * scale);
+  canvas.height = Math.round(image.naturalHeight * scale);
+
+  const ctx = canvas.getContext("2d", {
     willReadFrequently: true
   });
 
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-  const {
-    data,
-    width: w,
-    height: h
-  } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const width = canvas.width;
+  const height = canvas.height;
 
-  const x0 = Math.floor(w * 0.04);
-  const x1 = Math.floor(w * 0.94);
-  const y0 = Math.floor(h * 0.08);
-  const y1 = Math.floor(h * 0.82);
+  const pixels = ctx.getImageData(
+    0, 0, width, height
+  ).data;
 
-  const isGreen = (r, g, b) =>
-    g > 75 && g > r * 1.18 && g > b * 1.05;
+  // Keep the upper chart region. Exclude lower trading buttons.
+  const xStart = Math.floor(width * 0.04);
+  const xEnd = Math.floor(width * 0.96);
+  const yStart = Math.floor(height * 0.07);
+  const yEnd = Math.floor(height * 0.70);
 
-  const isRed = (r, g, b) =>
-    r > 95 && r > g * 1.18 && r > b * 1.10;
+  function greenPixel(r, g, b) {
+    return g > 75 && g > r * 1.20 && g > b * 1.08;
+  }
+
+  function redPixel(r, g, b) {
+    return r > 90 && r > g * 1.20 && r > b * 1.12;
+  }
 
   const columns = [];
 
-  for (let x = x0; x < x1; x++) {
-    let ys = [];
+  for (let x = xStart; x < xEnd; x++) {
+    const ys = [];
     let green = 0;
     let red = 0;
 
-    for (let y = y0; y < y1; y++) {
-      const i = (y * w + x) * 4;
+    for (let y = yStart; y < yEnd; y++) {
+      const index = (y * width + x) * 4;
 
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
+      const r = pixels[index];
+      const g = pixels[index + 1];
+      const b = pixels[index + 2];
 
-      if (isGreen(r, g, b) || isRed(r, g, b)) {
+      if (greenPixel(r, g, b)) {
         ys.push(y);
-
-        if (isGreen(r, g, b)) green++;
-        else red++;
+        green++;
+      } else if (redPixel(r, g, b)) {
+        ys.push(y);
+        red++;
       }
     }
 
     if (ys.length >= 2) {
-      ys.sort((a, b) => a - b);
-
-      columns.push({
-        x,
-        y: ys[Math.floor(ys.length / 2)],
-        up: green >= red,
-        hits: ys.length
-      });
+      columns.push({ x, ys, green, red });
     }
   }
 
-  if (columns.length < 25) {
+  if (columns.length < 30) {
     throw new Error(
-      'Candles clear detect nahi huay. Chart ko crop/zoom karke dobara screenshot bhejein.'
+      "Candles detect nahi huay. Sirf chart area ka clear screenshot upload karein."
     );
   }
 
-  const typicalGap = Math.max(2, Math.round(w * 0.004));
+  // Join nearby colored columns into candle groups.
   const groups = [];
+  const gap = Math.max(2, Math.round(width * 0.004));
 
-  for (const point of columns) {
+  for (const column of columns) {
     let group = groups[groups.length - 1];
 
-    if (!group || point.x - group.lastX > typicalGap) {
-      group = {
-        points: [],
-        lastX: point.x
-      };
-
+    if (!group || column.x - group.lastX > gap) {
+      group = { columns: [], lastX: column.x };
       groups.push(group);
     }
 
-    group.points.push(point);
-    group.lastX = point.x;
+    group.columns.push(column);
+    group.lastX = column.x;
   }
 
-  const candles = groups
-    .filter(g => g.points.length >= 2)
-    .map(g => {
-      const ys = g.points.map(p => p.y).sort((a, b) => a - b);
+  const candles = [];
 
-      const upCount = g.points.filter(p => p.up).length;
+  for (const group of groups) {
+    if (group.columns.length < 2) continue;
 
-      return {
-        y: ys[Math.floor(ys.length / 2)],
-        up: upCount >= g.points.length / 2,
-        x: g.points[Math.floor(g.points.length / 2)].x
-      };
+    let green = 0;
+    let red = 0;
+    const rowHits = new Map();
+
+    for (const col of group.columns) {
+      green += col.green;
+      red += col.red;
+
+      for (const y of col.ys) {
+        rowHits.set(y, (rowHits.get(y) || 0) + 1);
+      }
+    }
+
+    const rows = [...rowHits.entries()]
+      .sort((a, b) => a[0] - b[0]);
+
+    if (rows.length < 3) continue;
+
+    const strongest = Math.max(...rows.map(x => x[1]));
+    const threshold = Math.max(2, strongest * 0.5);
+
+    const bodyRows = rows
+      .filter(x => x[1] >= threshold)
+      .map(x => x[0]);
+
+    if (bodyRows.length < 2) continue;
+
+    const top = bodyRows[0];
+    const bottom = bodyRows[bodyRows.length - 1];
+
+    if (bottom - top < 2) continue;
+
+    const bullish = green > red;
+
+    // Convert screen Y to price-like upward coordinates.
+    const closeY = bullish ? top : bottom;
+
+    candles.push({
+      value: height - closeY,
+      x: group.columns[Math.floor(group.columns.length / 2)].x
     });
+  }
 
-  if (candles.length < 12) {
+  if (candles.length < 15) {
     throw new Error(
-      'Sirf ' + candles.length +
-      ' candle groups mile. Chart ko bara aur clear rakhein.'
+      "Reliable candle groups kam hain. Bara chart screenshot use karein."
     );
   }
 
-  const cleaned = candles.filter((c, i) => {
-    if (i === 0 || i === candles.length - 1) return true;
+  return candles.slice(-80).map(c => c.value);
+}
 
-    return Math.abs(c.y - candles[i - 1].y) < h * 0.32;
+/* ---------- DISPLAY SIGNAL ---------- */
+
+function displaySignal(result) {
+  lastSignal = result;
+
+  const signal = $("sig");
+  signal.textContent = result.direction;
+
+  signal.className = "signal " +
+    (result.direction === "CALL"
+      ? "call"
+      : result.direction === "PUT"
+        ? "put"
+        : "wait");
+
+  $("score").textContent =
+    `Confidence score: ${result.confidence}/100 · Heuristic only, win probability nahi`;
+
+  $("bar").style.width = result.confidence + "%";
+
+  $("summary").textContent =
+    `${$("pair").value} · ${$("tf").value} · ${result.source}`;
+
+  $("details").textContent =
+    `Bullish votes: ${result.call} | Bearish votes: ${result.put}\n` +
+    `RSI: ${result.rsiValue.toFixed(1)} | ` +
+    `EMA 9: ${result.ema9.toFixed(2)} | ` +
+    `EMA 20: ${result.ema20.toFixed(2)} | ` +
+    `EMA 50: ${result.ema50.toFixed(2)}\n` +
+    `MACD: ${result.macdValue.toFixed(4)}\n` +
+    `Recent range: ${result.min.toFixed(2)} – ${result.max.toFixed(2)}\n` +
+    `Reasons: ${result.reasons.join(", ") || "No clear agreement"}\n` +
+    (result.direction === "WAIT"
+      ? "Market direction unclear. Wait for better confirmation."
+      : "Signal is an estimate only. Verify on demo before trading.");
+
+  $("win").disabled = result.direction === "WAIT";
+  $("loss").disabled = result.direction === "WAIT";
+
+  startTimer(60);
+}
+
+/* ---------- TIMER ---------- */
+
+function startTimer(seconds) {
+  clearInterval(signalTimer);
+  timerRemaining = seconds;
+
+  const tick = () => {
+    if (timerRemaining <= 0) {
+      $("summary").textContent += " · Timer complete";
+      clearInterval(signalTimer);
+      return;
+    }
+
+    timerRemaining--;
+  };
+
+  tick();
+  signalTimer = setInterval(tick, 1000);
+}
+
+/* ---------- HISTORY ---------- */
+
+function addHistory(result) {
+  history.unshift({
+    id: Date.now(),
+    date: new Date().toISOString(),
+    pair: $("pair").value,
+    tf: $("tf").value,
+    signal: result.direction,
+    score: result.confidence,
+    result: "PENDING"
   });
 
-  if (cleaned.length < 12) {
-    throw new Error(
-      'Reliable candles kam hain. 30–50 candles wala screenshot use karein.'
-    );
-  }
-
-  return cleaned.slice(-70).map(c => ({
-    close: h - c.y,
-    up: c.up,
-    x: c.x
-  }));
-}
-
-// Balanced CALL / PUT analysis.
-function analyse(candles) {
-  const closes = candles.map(c => c.close);
-
-  if (closes.length < 12) {
-    throw new Error('Analysis ke liye candles kam hain.');
-  }
-
-  const r = rsi(closes, 14);
-  const m = macd(closes, 12, 26, 9);
-
-  const e9 = ema(closes, 9);
-  const e20 = ema(closes, 20);
-  const e50 = ema(closes, 50);
-
-  const momentum3 =
-    closes[closes.length - 1] -
-    closes[Math.max(0, closes.length - 4)];
-
-  const momentum7 =
-    closes[closes.length - 1] -
-    closes[Math.max(0, closes.length - 8)];
-
-  const recentCandles = candles.slice(-6);
-
-  const candleUps = recentCandles.filter(c => c.up).length;
-  const candleDowns = recentCandles.length - candleUps;
-
-  let call = 0;
-  let put = 0;
-
-  const reasons = [];
-
-  const vote = (side, weight, reason) => {
-    if (side === 'CALL') call += weight;
-    else put += weight;
-
-    reasons.push(reason);
-  };
-
-  if (Number.isFinite(r)) {
-    if (r >= 54 && r < 75) {
-      vote('CALL', 1.2, 'RSI bullish zone');
-    } else if (r <= 46 && r > 25) {
-      vote('PUT', 1.2, 'RSI bearish zone');
-    }
-  }
-
-  if (Number.isFinite(m.hist)) {
-    if (m.hist > 0) {
-      vote('CALL', 1.2, 'MACD histogram positive');
-    } else if (m.hist < 0) {
-      vote('PUT', 1.2, 'MACD histogram negative');
-    }
-  }
-
-  const lastClose = closes[closes.length - 1];
-
-  if (lastClose > e9 && e9 > e20) {
-    vote('CALL', 1.5, 'Price above rising EMA 9/20');
-  } else if (lastClose < e9 && e9 < e20) {
-    vote('PUT', 1.5, 'Price below falling EMA 9/20');
-  }
-
-  if (e20 > e50) {
-    vote('CALL', 0.8, 'EMA 20 above EMA 50');
-  } else if (e20 < e50) {
-    vote('PUT', 0.8, 'EMA 20 below EMA 50');
-  }
-
-  if (momentum3 > 0) {
-    vote('CALL', 1, 'Short momentum rising');
-  } else if (momentum3 < 0) {
-    vote('PUT', 1, 'Short momentum falling');
-  }
-
-  if (momentum7 > 0) {
-    vote('CALL', 0.8, 'Recent movement upward');
-  } else if (momentum7 < 0) {
-    vote('PUT', 0.8, 'Recent movement downward');
-  }
-
-  if (candleUps >= 4) {
-    vote('CALL', 0.8, 'Recent candle colors mostly bullish');
-  } else if (candleDowns >= 4) {
-    vote('PUT', 0.8, 'Recent candle colors mostly bearish');
-  }
-
-  const total = call + put;
-  const diff = call - put;
-  const balance = total ? Math.abs(diff) / total : 0;
-
-  const tail = closes.slice(-20);
-  const low = Math.min(...tail);
-  const high = Math.max(...tail);
-
-  const range = Math.max(1, high - low);
-
-  const nearLow = (lastClose - low) / range < 0.12;
-  const nearHigh = (high - lastClose) / range < 0.12;
-
-  let signal = 'WAIT';
-
-  // Both directions are possible. Weak evidence stays WAIT.
-  if (
-    candles.length >= 12 &&
-    Math.abs(diff) >= 1.4 &&
-    balance >= 0.18
-  ) {
-    signal = diff > 0 ? 'CALL' : 'PUT';
-  }
-
-  const warnings = [];
-
-  if (signal === 'CALL' && nearHigh) {
-    warnings.push('Recent resistance/upper range qareeb hai');
-  }
-
-  if (signal === 'PUT' && nearLow) {
-    warnings.push('Recent support/lower range qareeb hai');
-  }
-
-  if (r >= 72) warnings.push('RSI overbought risk');
-  if (r <= 28) warnings.push('RSI oversold risk');
-
-  if (/OTC/i.test($('pair').value)) {
-    warnings.push('OTC price feed broker-specific ho sakti hai');
-  }
-
-  if (candles.length < 20) {
-    warnings.push('Limited candle sample');
-  }
-
-  if (signal === 'CALL' && nearHigh && diff < 2.5) {
-    signal = 'WAIT';
-  }
-
-  if (signal === 'PUT' && nearLow && -diff < 2.5) {
-    signal = 'WAIT';
-  }
-
-  // This is signal strength, not actual winning probability.
-  let strength = signal === 'WAIT'
-    ? 0
-    : Math.round(
-        52 +
-        Math.min(30, balance * 30) +
-        Math.min(10, Math.abs(diff) * 2) -
-        warnings.length * 2
-      );
-
-  strength = signal === 'WAIT'
-    ? 0
-    : Math.max(52, Math.min(88, strength));
-
-  const explanation = signal === 'WAIT'
-    ? 'Indicators mixed/weak hain. Is screenshot par trade force nahi ki gayi.'
-    : reasons.join('; ') +
-      (warnings.length
-        ? '. Caution: ' + warnings.join('; ')
-        : '');
-
-  return {
-    signal,
-    strength,
-    r,
-    m,
-    e9,
-    e20,
-    e50,
-    call,
-    put,
-    candles: candles.length,
-    explanation,
-    warnings
-  };
-}
-
-function showResult(a) {
-  lastAnalysis = a;
-
-  $('sig').textContent = a.signal;
-
-  $('sig').className =
-    'signal ' +
-    (a.signal === 'CALL'
-      ? 'call'
-      : a.signal === 'PUT'
-        ? 'put'
-        : 'wait');
-
-  $('score').textContent =
-    a.signal === 'WAIT'
-      ? 'Signal strength: — · Setup clear nahi'
-      : 'Signal strength: ' + a.strength +
-        '/100 · win probability nahi';
-
-  $('bar').style.width = a.strength + '%';
-
-  $('summary').textContent =
-    $('pair').value + ' · ' +
-    $('tf').value + ' · ' +
-    a.candles + ' candle groups detected';
-
-  $('details').textContent =
-    a.explanation +
-    ' | RSI: ' +
-    (Number.isFinite(a.r) ? a.r.toFixed(1) : 'N/A') +
-    ' | MACD: ' +
-    (Number.isFinite(a.m.hist) ? a.m.hist.toFixed(4) : 'N/A') +
-    ' | Votes: CALL ' + a.call.toFixed(1) +
-    ' / PUT ' + a.put.toFixed(1) +
-    '. Screenshot pixels se estimate hai; exact candle data nahi.';
-
-  $('win').disabled = $('loss').disabled = a.signal === 'WAIT';
-
-  pendingRecordId = null;
-
-  if (a.signal !== 'WAIT') {
-    const entry = {
-      id: Date.now(),
-      date: new Date().toISOString(),
-      pair: $('pair').value,
-      tf: $('tf').value,
-      signal: a.signal,
-      score: a.strength,
-      result: 'PENDING'
-    };
-
-    history.unshift(entry);
-    history = history.slice(0, 500);
-
-    pendingRecordId = entry.id;
-
-    saveHistory();
-    renderHistory();
-    renderStats();
-  }
-}
-
-function renderStats() {
-  const finished = history.filter(
-    x => x.result === 'WIN' || x.result === 'LOSS'
-  );
-
-  const w = finished.filter(x => x.result === 'WIN').length;
-  const l = finished.length - w;
-
-  $('total').textContent = finished.length;
-  $('wins').textContent = w;
-  $('losses').textContent = l;
-
-  $('rate').textContent = finished.length
-    ? (100 * w / finished.length).toFixed(1) + '%'
-    : '0%';
+  history = history.slice(0, 500);
+  saveHistory();
+  renderHistory();
+  updateStats();
 }
 
 function renderHistory() {
-  const host = $('history');
+  const target = $("history");
 
   if (!history.length) {
-    host.textContent = 'No records yet.';
+    target.textContent = "No records yet.";
     return;
   }
 
-  const table = document.createElement('table');
-  table.className = 'history';
+  target.innerHTML = "";
 
-  const head = document.createElement('tr');
+  const table = document.createElement("table");
+  table.className = "history";
 
-  ['Date', 'Pair', 'Signal', 'Score', 'Result'].forEach(t => {
-    const th = document.createElement('th');
-    th.textContent = t;
-    head.appendChild(th);
-  });
+  table.innerHTML =
+    "<tr><th>Date</th><th>Pair</th><th>Signal</th><th>Score</th><th>Result</th></tr>";
 
-  table.appendChild(head);
-
-  history.slice(0, 30).forEach(item => {
-    const tr = document.createElement('tr');
+  history.slice(0, 50).forEach(item => {
+    const tr = document.createElement("tr");
 
     [
       new Date(item.date).toLocaleString(),
-      item.pair || '',
-      item.signal || '',
-      item.score ?? '',
-      item.result || 'PENDING'
-    ].forEach(v => {
-      const td = document.createElement('td');
-      td.textContent = String(v);
+      item.pair || "",
+      item.signal || "",
+      item.score ?? "",
+      item.result || ""
+    ].forEach(value => {
+      const td = document.createElement("td");
+      td.textContent = value;
       tr.appendChild(td);
     });
 
     table.appendChild(tr);
   });
 
-  host.innerHTML = '';
-  host.appendChild(table);
+  target.appendChild(table);
 }
 
-function recordOutcome(result) {
-  if (!pendingRecordId) return;
+function updateStats() {
+  const completed = history.filter(
+    x => x.result === "WIN" || x.result === "LOSS"
+  );
 
-  const item = history.find(x => x.id === pendingRecordId);
+  const wins = completed.filter(x => x.result === "WIN").length;
+  const losses = completed.length - wins;
 
-  if (!item || item.result !== 'PENDING') return;
+  $("total").textContent = completed.length;
+  $("wins").textContent = wins;
+  $("losses").textContent = losses;
 
-  item.result = result;
+  $("rate").textContent = completed.length
+    ? (wins / completed.length * 100).toFixed(1) + "%"
+    : "0%";
+}
+
+function recordResult(result) {
+  if (!lastSignal || lastSignal.direction === "WAIT") return;
+
+  const item = history.find(
+    x => x.result === "PENDING" &&
+    x.signal === lastSignal.direction &&
+    x.pair === $("pair").value
+  );
+
+  if (item) item.result = result;
 
   saveHistory();
   renderHistory();
-  renderStats();
+  updateStats();
 
-  $('win').disabled = $('loss').disabled = true;
-
-  pendingRecordId = null;
+  $("win").disabled = true;
+  $("loss").disabled = true;
+  lastSignal = null;
 }
 
-function setupUpload() {
-  $('file').addEventListener('change', event => {
-    const file = event.target.files && event.target.files[0];
+$("win").onclick = () => recordResult("WIN");
+$("loss").onclick = () => recordResult("LOSS");
 
-    if (!file) return;
+$("reset").onclick = () => {
+  if (!confirm("Kya aap poori trade history delete karna chahte hain?")) {
+    return;
+  }
 
-    if (!file.type.startsWith('image/')) {
-      alert('Image file select karein.');
-      return;
-    }
+  history = [];
+  saveHistory();
+  renderHistory();
+  updateStats();
+};
 
-    const url = URL.createObjectURL(file);
+/* ---------- IMAGE UPLOAD ---------- */
 
-    $('preview').src = url;
-    $('preview').style.display = 'block';
+$("file").onchange = event => {
+  const file = event.target.files[0];
 
-    const image = new Image();
+  if (!file) return;
 
-    image.onload = () => {
-      imageObject = image;
-      $('go').disabled = false;
-    };
+  if (!file.type.startsWith("image/")) {
+    alert("Please select an image.");
+    return;
+  }
 
-    image.onerror = () => {
-      imageObject = null;
-      $('go').disabled = true;
-      alert('Image load nahi hui.');
-    };
+  const url = URL.createObjectURL(file);
 
-    image.src = url;
-  });
+  $("preview").src = url;
+  $("preview").style.display = "block";
 
-  $('go').addEventListener('click', () => {
-    if (!imageObject) return;
+  const image = new Image();
 
-    $('go').disabled = true;
-    $('go').textContent = 'Analysing...';
+  image.onload = () => {
+    currentImage = image;
+    $("go").disabled = false;
+  };
+
+  image.onerror = () => {
+    alert("Image open nahi ho saki.");
+    $("go").disabled = true;
+  };
+
+  image.src = url;
+};
+
+$("go").onclick = () => {
+  if (!currentImage) {
+    alert("Pehle screenshot upload karein.");
+    return;
+  }
+
+  try {
+    const prices = extractCandles(currentImage);
+    const result = analyzePrices(
+      prices,
+      "Approximate screenshot pixel analysis"
+    );
+
+    displaySignal(result);
+    addHistory(result);
+
+  } catch (error) {
+    alert(error.message || "Analysis failed.");
+  }
+};
+
+/* ---------- OPTIONAL MANUAL PRICE ANALYSIS ---------- */
+
+function addManualPriceBox() {
+  const section = document.createElement("section");
+  section.className = "card";
+
+  section.innerHTML = `
+    <h2>Optional: Enter candle close prices</h2>
+    <p class="muted">
+      Oldest to newest, comma-separated. At least 30 values.
+    </p>
+    <textarea id="manualPrices"
+      rows="5"
+      style="width:100%;background:#0a1526;color:white;border:1px solid #263750;border-radius:10px;padding:12px"
+      placeholder="1.0821, 1.0824, 1.0820, 1.0830"></textarea>
+    <button id="manualAnalyze">Analyze entered prices</button>
+  `;
+
+  const main = document.querySelector("main");
+  main.appendChild(section);
+
+  $("manualAnalyze").onclick = () => {
+    const values = $("manualPrices").value
+      .split(/[,;\s]+/)
+      .map(Number)
+      .filter(Number.isFinite);
 
     try {
-      const candles = extractCandles(imageObject);
-      const result = analyse(candles);
+      const result = analyzePrices(
+        values,
+        "Manually entered candle close prices"
+      );
 
-      showResult(result);
+      displaySignal(result);
+      addHistory(result);
+
     } catch (error) {
-      alert(
-        error && error.message
-          ? error.message
-          : 'Analysis nahi ho saka. Clear screenshot try karein.'
-      );
-    } finally {
-      $('go').disabled = false;
-      $('go').textContent = 'Analyze screenshot';
+      alert(error.message);
     }
-  });
+  };
 }
 
-// Lifetime license verification.
-// Existing license key storage and Worker endpoints are preserved.
-function setupLicense() {
-  const overlay = document.createElement('div');
+/* ---------- LIFETIME LICENSE ---------- */
 
-  overlay.id = 'licenseOverlay';
+function createLicenseGate() {
+  let gate = document.getElementById("licenseGate");
 
-  overlay.style.cssText =
-    'position:fixed;inset:0;z-index:9999;' +
-    'background:#07101eee;display:none;' +
-    'align-items:center;justify-content:center;padding:20px';
+  if (gate) return gate;
 
-  const panel = document.createElement('div');
+  gate = document.createElement("div");
+  gate.id = "licenseGate";
 
-  panel.style.cssText =
-    'width:min(420px,100%);background:#142238;' +
-    'border:1px solid #344967;border-radius:16px;' +
-    'padding:20px;color:#fff;font:14px system-ui';
+  gate.style.cssText = `
+    position:fixed;inset:0;z-index:99999;
+    background:#07111f;display:flex;
+    align-items:center;justify-content:center;
+    padding:20px;color:white;
+  `;
 
-  panel.innerHTML =
-    '<h2 style="margin-top:0">Trade with Abdullah Bot</h2>' +
-    '<p>Enter your lifetime license key.</p>' +
-    '<input id="licenseInput" autocomplete="off" ' +
-    'placeholder="License key" style="width:100%;padding:12px;' +
-    'border-radius:9px;border:1px solid #456;' +
-    'background:#091526;color:white">' +
-    '<button id="licenseActivate" style="width:100%;padding:12px;' +
-    'margin-top:10px;border:0;border-radius:9px;' +
-    'background:#2478ee;color:white;font-weight:bold">' +
-    'Activate license</button>' +
-    '<p id="licenseMessage" style="line-height:1.5"></p>';
+  gate.innerHTML = `
+    <div style="width:100%;max-width:400px;background:#142238;
+      padding:24px;border-radius:16px">
+      <h2>Trade with Abdullah Bot</h2>
+      <p>Enter your license key to continue.</p>
+      <input id="licenseKey" placeholder="Enter license key"
+        style="width:100%;padding:13px;border-radius:9px;
+        background:#091525;color:white;border:1px solid #345">
+      <button id="activateLicense"
+        style="width:100%;padding:13px;margin-top:12px">
+        Activate License
+      </button>
+      <p id="licenseMsg" style="font-size:13px"></p>
+    </div>
+  `;
 
-  overlay.appendChild(panel);
-  document.body.appendChild(overlay);
+  document.body.appendChild(gate);
+  return gate;
+}
 
-  const message = $('licenseMessage');
+async function verifyLicense(key, activate = false) {
+  const message = $("licenseMsg");
 
-  async function check(key, activate) {
-    if (!key) {
-      message.textContent = 'License key enter karein.';
-      return false;
-    }
+  if (!key) {
+    message.textContent = "License key enter karein.";
+    return false;
+  }
 
-    message.textContent = 'Checking license...';
+  message.textContent = "Checking license...";
 
-    try {
-      const response = await fetch(
-        LICENSE_API.replace(/\/$/, '') +
-        (activate ? '/activate' : '/validate'),
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ key })
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok || !data.ok) {
-        throw new Error(
-          data.message || 'License verification failed'
-        );
+  try {
+    const response = await fetch(
+      LICENSE_API.replace(/\/$/, "") +
+      (activate ? "/activate" : "/validate"),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key })
       }
+    );
 
-      localStorage.setItem(LICENSE_KEY, key.toUpperCase());
+    const data = await response.json();
 
-      overlay.style.display = 'none';
-
-      return true;
-
-    } catch (error) {
-      message.textContent =
-        error.message || 'License check failed';
-
-      return false;
+    if (!response.ok || !data.ok) {
+      throw new Error(data.message || "License verification failed.");
     }
-  }
 
-  $('licenseActivate').addEventListener('click', () => {
-    check($('licenseInput').value.trim(), true);
-  });
+    localStorage.setItem(LICENSE_KEY, key.toUpperCase());
 
-  const saved = localStorage.getItem(LICENSE_KEY);
+    $("licenseGate").style.display = "none";
 
-  if (saved) {
-    $('licenseInput').value = saved;
+    return true;
 
-    check(saved, false).then(ok => {
-      if (!ok) overlay.style.display = 'flex';
-    });
-
-  } else {
-    overlay.style.display = 'flex';
+  } catch (error) {
+    message.textContent = error.message;
+    return false;
   }
 }
 
-setupPairs();
-setupUpload();
+function setupLicense() {
+  createLicenseGate();
 
-$('win').addEventListener('click', () => {
-  recordOutcome('WIN');
-});
+  $("activateLicense").onclick = () =>
+    verifyLicense($("licenseKey").value.trim(), true);
 
-$('loss').addEventListener('click', () => {
-  recordOutcome('LOSS');
-});
+  const savedKey = localStorage.getItem(LICENSE_KEY);
 
-$('reset').addEventListener('click', () => {
-  if (confirm('Delete all saved trade history on this device?')) {
-    history = [];
-    saveHistory();
-    pendingRecordId = null;
-    renderHistory();
-    renderStats();
+  if (savedKey) {
+    $("licenseKey").value = savedKey;
+    verifyLicense(savedKey, false);
   }
-});
-
-renderHistory();
-renderStats();
-setupLicense();
-
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  });
 }
+
+/* ---------- START APP ---------- */
+
+function startApp() {
+  setupPairs();
+  renderHistory();
+  updateStats();
+  addManualPriceBox();
+  setupLicense();
+
+  $("go").disabled = true;
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", startApp);
+} else {
+  startApp();
+}
+
+/* END OF FILE */
