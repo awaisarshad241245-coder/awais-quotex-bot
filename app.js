@@ -1035,6 +1035,59 @@ function setupLicense() {
   }
 }
 
+/* IMAGE UPLOAD SYSTEM */
+
+function setupImageUpload() {
+  const input = $("image");
+  const preview = $("preview");
+  const analyzeBtn = $("analyzeBtn");
+  const clearBtn = $("clearImage");
+
+  if (!input || !preview) return;
+
+  input.addEventListener("change", () => {
+    const file = input.files && input.files[0];
+
+    if (!file) return;
+
+    if (file.type && !file.type.startsWith("image/")) {
+      alert("Sirf image select karein.");
+      return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      currentImage = reader.result;
+
+      preview.src = currentImage;
+      preview.style.display = "block";
+
+      if (analyzeBtn) analyzeBtn.disabled = false;
+    };
+
+    reader.onerror = () => {
+      alert("Image load nahi ho saki. Dobara try karein.");
+    };
+
+    reader.readAsDataURL(file);
+  });
+
+  clearBtn?.addEventListener("click", () => {
+    currentImage = null;
+    input.value = "";
+    preview.removeAttribute("src");
+    preview.style.display = "none";
+
+    if (analyzeBtn) analyzeBtn.disabled = true;
+  });
+
+  analyzeBtn?.addEventListener("click", () => {
+    if (currentImage) {
+      runCountdown(analyzeScreenshot);
+    }
+  });
+}
 
 /* START APP - SAFE INITIALIZATION */
 
