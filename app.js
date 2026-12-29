@@ -234,8 +234,8 @@ function calculateIndicators(values) {
 /* SCORING ENGINE - IMPROVED */
 
 function analyzePrices(values, source, candleData = []) {
-  if (!Array.isArray(values) || values.length < 15) {
-    alert("Analysis ke liye kam az kam 15 price values chahiye.");
+  if (!Array.isArray(values) || values.length < 3) {
+    alert("Analysis ke liye kam az kam 3 price values chahiye.");
     return;
   }
 
