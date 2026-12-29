@@ -11,8 +11,7 @@ const $ = id => document.getElementById(id);
 
 const LICENSE_API =
   window.AWAIS_LICENSE_API ||
-  "https://awais-quotex-license.awaisarshad241245.workers.dev";
-
+  "https://tradewithabdullah.awaisarshad241245.workers.dev";
 const HISTORY_KEY = "aqb_final_history";
 const LICENSE_KEY = "awq_license_key";
 const SETTINGS_KEY = "aqb_settings";
