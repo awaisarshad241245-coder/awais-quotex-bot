@@ -1035,18 +1035,28 @@ function setupLicense() {
   }
 }
 
-/* START APP */
+
+/* START APP - SAFE INITIALIZATION */
 
 function startApp() {
   setupSignalStyle();
   setupPairs();
   setupTabs();
-  setupManualAnalysis();
-  setupImageUpload();
+
+  // License setup must run even if analyzer functions are missing.
+  setupLicense();
+
+  if (typeof setupManualAnalysis === "function") {
+    setupManualAnalysis();
+  }
+
+  if (typeof setupImageUpload === "function") {
+    setupImageUpload();
+  }
+
   setupResultButtons();
   setupHistoryButtons();
   setupSettings();
-  setupLicense();
 
   renderHistory();
   updateStats();
@@ -1057,3 +1067,4 @@ if (document.readyState === "loading") {
 } else {
   startApp();
 }
+
