@@ -1053,3 +1053,8 @@ function startApp() {
   if (typeof renderHistory === "function") renderHistory();
   if (typeof updateStats === "function") updateStats();
 }
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", startApp);
+} else {
+  startApp();
+}
