@@ -235,11 +235,10 @@ function calculateIndicators(values) {
 
 
 function analyzePrices(values, source, candleData = []) {
-  const isScreenshot = String(source).toLowerCase().includes("screenshot");
   const minimum = 3;
 
   if (!Array.isArray(values) || values.length < minimum) {
-    alert("Reliable analysis ke liye kam az kam " + minimum + " values/candles chahiye.");
+    alert("Analysis ke liye kam az kam 3 values chahiye.");
     return;
   }
 
@@ -254,29 +253,23 @@ function analyzePrices(values, source, candleData = []) {
   let bullish = 0;
   let bearish = 0;
 
-  // Short-term EMA direction
   if (d.ema1 > d.ema2) bullish += 2;
   else if (d.ema1 < d.ema2) bearish += 2;
 
-  // MACD momentum
   if (d.macd.macd > d.macd.signal) bullish += 1.5;
   else if (d.macd.macd < d.macd.signal) bearish += 1.5;
 
-  // RSI: neutral zone gives no directional points
   if (d.rsi >= 52 && d.rsi < 68) bullish += 1.5;
   else if (d.rsi <= 48 && d.rsi > 32) bearish += 1.5;
 
-  // Recent price movement
   const last = values[values.length - 1];
   const previous = values[values.length - 2];
 
   if (last > previous) bullish += 0.75;
   else if (last < previous) bearish += 0.75;
 
-  // Overall recent movement
   const lookback = values.slice(-12);
-  const first = lookback[0];
-  const netMove = last - first;
+  const netMove = last - lookback[0];
 
   let totalMovement = 0;
   for (let i = 1; i < lookback.length; i++) {
@@ -290,7 +283,6 @@ function analyzePrices(values, source, candleData = []) {
   if (efficiency > 0.25 && netMove > 0) bullish += 1.5;
   else if (efficiency > 0.25 && netMove < 0) bearish += 1.5;
 
-  // Actual detected candle directions
   let greenCount = 0;
   let redCount = 0;
 
@@ -299,37 +291,25 @@ function analyzePrices(values, source, candleData = []) {
     if (c.direction === "bearish") redCount++;
   });
 
-  if (recent.length >= 5) {
-    if (greenCount >= 4) bullish += 2;
-    else if (redCount >= 4) bearish += 2;
+  if (recent.length >= 3) {
+    if (greenCount > redCount) bullish += 1.5;
+    else if (redCount > greenCount) bearish += 1.5;
   }
 
-  // Avoid signals against strong RSI extremes
   if (d.rsi >= 75) bullish -= 1.5;
   if (d.rsi <= 25) bearish -= 1.5;
 
   const difference = bullish - bearish;
-  const total = bullish + bearish;
+  const total = Math.max(0, bullish) + Math.max(0, bearish);
   const agreement = total > 0
     ? Math.abs(difference) / total
     : 0;
 
-  // No forced direction and no automatic tie-break
   let direction = "wait";
 
-  if (
-    bullish >= 4.5 &&
-    difference >= 2 &&
-    netMove > 0 &&
-    d.rsi < 75
-  ) {
+  if (bullish >= 4 && difference >= 1.5 && netMove > 0) {
     direction = "call";
-  } else if (
-    bearish >= 4.5 &&
-    difference <= -2 &&
-    netMove < 0 &&
-    d.rsi > 25
-  ) {
+  } else if (bearish >= 4 && difference <= -1.5 && netMove < 0) {
     direction = "put";
   }
 
@@ -343,29 +323,20 @@ function analyzePrices(values, source, candleData = []) {
 
   let trend = "Sideways / Mixed";
 
-  if (netMove > 0 && d.ema1 > d.ema2) {
-    trend = "Bullish";
-  } else if (netMove < 0 && d.ema1 < d.ema2) {
-    trend = "Bearish";
-  }
+  if (netMove > 0 && d.ema1 > d.ema2) trend = "Bullish";
+  else if (netMove < 0 && d.ema1 < d.ema2) trend = "Bearish";
 
   const pair = $("pair")?.value || "Unknown pair";
   const expiry = Number($("expiry")?.value || 60);
 
-  let explanation =
+  const explanation =
     "BUY score: " + bullish.toFixed(2) +
     " | SELL score: " + bearish.toFixed(2) +
     " | RSI: " + d.rsi.toFixed(1) +
-    " | Candle count: " + recent.length + ". ";
-
-  if (direction === "wait") {
-    explanation += "Indicators mein strong agreement nahi. Trade avoid karein.";
-  } else {
-    explanation += "Multiple indicators " + signal + " ko support kar rahe hain.";
-  }
-
-  if (d.rsi >= 70) explanation += " RSI overbought.";
-  if (d.rsi <= 30) explanation += " RSI oversold.";
+    " | Candles detected: " + recent.length +
+    " | " + (signal === "WAIT"
+      ? "Indicators disagree; avoid trade."
+      : signal + " indicators aligned.");
 
   setText("signal", signal);
 
@@ -425,7 +396,6 @@ function analyzePrices(values, source, candleData = []) {
     if (signalEl) signalEl.classList.remove("new-signal-blink");
   }, 5000);
 }
-
 
 
 /* COUNTDOWN BEFORE ANALYSIS - ASYNC FIX */
