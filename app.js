@@ -502,7 +502,9 @@ function analyzeScreenshot() {
           willReadFrequently: true
         });
 
-        if (!ctx) throw new Error("Canvas unavailable");
+        if (!ctx) {
+          throw new Error("Canvas unavailable");
+        }
 
         ctx.drawImage(image, 0, 0, width, height);
 
@@ -510,33 +512,39 @@ function analyzeScreenshot() {
           0, 0, width, height
         ).data;
 
-        const left = Math.floor(width * 0.04);
-        const right = Math.floor(width * 0.98);
-        const top = Math.floor(height * 0.08);
-        const bottom = Math.floor(height * 0.86);
+        const startX = Math.floor(width * 0.04);
+        const endX = Math.floor(width * 0.98);
+        const startY = Math.floor(height * 0.08);
+        const endY = Math.floor(height * 0.88);
 
         const columns = [];
 
-        // Har vertical column mein red/green candle pixels check karo
-        for (let x = left; x < right; x++) {
+        // Detect dominant red/green candle pixels in each column
+        for (let x = startX; x < endX; x++) {
           let green = 0;
           let red = 0;
+
           let greenTop = height;
           let greenBottom = 0;
           let redTop = height;
           let redBottom = 0;
 
-          for (let y = top; y < bottom; y++) {
+          for (let y = startY; y < endY; y++) {
             const i = (y * width + x) * 4;
+
             const r = pixels[i];
             const g = pixels[i + 1];
             const b = pixels[i + 2];
 
             const isGreen =
-              g > 65 && g > r * 1.25 && g > b * 1.12;
+              g > 65 &&
+              g > r * 1.20 &&
+              g > b * 1.10;
 
             const isRed =
-              r > 65 && r > g * 1.25 && r > b * 1.12;
+              r > 65 &&
+              r > g * 1.20 &&
+              r > b * 1.10;
 
             if (isGreen) {
               green++;
@@ -551,38 +559,38 @@ function analyzeScreenshot() {
             }
           }
 
-          let color = null;
-          let candleTop = 0;
-          let candleBottom = 0;
+          let direction = null;
+          let top = 0;
+          let bottom = 0;
           let strength = 0;
 
-          if (green >= 3 && green >= red * 1.25) {
-            color = "bullish";
-            candleTop = greenTop;
-            candleBottom = greenBottom;
+          if (green >= 3 && green > red * 1.20) {
+            direction = "bullish";
+            top = greenTop;
+            bottom = greenBottom;
             strength = green / Math.max(1, green + red);
-          } else if (red >= 3 && red >= green * 1.25) {
-            color = "bearish";
-            candleTop = redTop;
-            candleBottom = redBottom;
+          } else if (red >= 3 && red > green * 1.20) {
+            direction = "bearish";
+            top = redTop;
+            bottom = redBottom;
             strength = red / Math.max(1, green + red);
           }
 
           columns.push({
             x,
-            color,
-            top: candleTop,
-            bottom: candleBottom,
+            direction,
+            top,
+            bottom,
             strength
           });
         }
 
-        // Same-color candle columns ko group karo
+        // Group neighbouring columns belonging to the same candle
         const groups = [];
         let group = null;
 
         for (const col of columns) {
-          if (!col.color) {
+          if (!col.direction) {
             if (group && col.x - group.lastX > 2) {
               group = null;
             }
@@ -591,11 +599,11 @@ function analyzeScreenshot() {
 
           if (
             !group ||
-            group.color !== col.color ||
+            group.direction !== col.direction ||
             col.x - group.lastX > 2
           ) {
             group = {
-              color: col.color,
+              direction: col.direction,
               firstX: col.x,
               lastX: col.x,
               top: col.top,
@@ -614,36 +622,47 @@ function analyzeScreenshot() {
           }
         }
 
-        // Sirf reasonably sized candle groups rakho
+        // Reject tiny marks, indicators and unusually wide regions
         const candles = groups
-          .filter(g =>
-            g.count >= 2 &&
-            g.lastX - g.firstX + 1 <= 18 &&
-            g.bottom - g.top >= 3
-          )
+          .filter(g => {
+            const candleWidth = g.lastX - g.firstX + 1;
+            const candleHeight = g.bottom - g.top;
+
+            return (
+              g.count >= 2 &&
+              candleWidth <= 18 &&
+              candleHeight >= 3
+            );
+          })
           .map(g => {
+            // Approximate candle close based on candle colour
             const closeY =
-              g.color === "bullish" ? g.top : g.bottom;
+              g.direction === "bullish"
+                ? g.top
+                : g.bottom;
 
             return {
-              direction: g.color,
-              strength: g.strengthTotal / g.count,
+              direction: g.direction,
+              strength:
+                g.strengthTotal / Math.max(1, g.count),
               close: height - closeY,
               range: g.bottom - g.top
             };
           });
 
-        // Fake fallback bilkul nahi: insufficient candles = no signal
+        // Never create artificial candles when detection fails
         if (candles.length < 12) {
           setText("signal", "WAIT");
           setText(
             "explanation",
-            "12 clear candle groups detect nahi huay. Behtar chart screenshot upload karein."
+            "Clear candle detection insufficient. Chart ko zoom karke screenshot lein."
           );
+
           alert(
-            "Chart ki 12 clear candles detect nahi huin. " +
+            "12 clear candles detect nahi huin. " +
             "Chart ko zoom karke dobara screenshot lein."
           );
+
           resolve();
           return;
         }
@@ -651,13 +670,17 @@ function analyzeScreenshot() {
         const recent = candles.slice(-60);
         const values = recent.map(c => c.close);
 
-        if (values.some(v => !Number.isFinite(v))) {
-          throw new Error("Invalid candle data");
+        if (
+          values.length < 12 ||
+          values.some(v => !Number.isFinite(v))
+        ) {
+          throw new Error("Candle data invalid");
         }
 
+        // Send detected candle estimates to existing analysis engine
         analyzePrices(
           values,
-          "Screenshot visual estimate",
+          "Screenshot candle estimate",
           recent
         );
 
@@ -669,7 +692,7 @@ function analyzeScreenshot() {
     };
 
     image.onerror = () => {
-      reject(new Error("Screenshot read nahi ho saka."));
+      reject(new Error("Screenshot load nahi ho saka."));
     };
 
     image.src = currentImage;
