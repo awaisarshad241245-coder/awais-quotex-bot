@@ -233,97 +233,119 @@ function calculateIndicators(values) {
 
 /* SCORING ENGINE - IMPROVED */
 
+
 function analyzePrices(values, source, candleData = []) {
-  if (!Array.isArray(values) || values.length < 3) {
-    alert("Analysis ke liye kam az kam 3 price values chahiye.");
+  const isScreenshot = String(source).toLowerCase().includes("screenshot");
+  const minimum = isScreenshot ? 12 : 3;
+
+  if (!Array.isArray(values) || values.length < minimum) {
+    alert("Reliable analysis ke liye kam az kam " + minimum + " values/candles chahiye.");
     return;
   }
 
   if (values.some(v => !Number.isFinite(v))) {
-    alert("Price values valid nahi hain.");
+    alert("Invalid chart data.");
     return;
   }
 
   const d = calculateIndicators(values);
+  const recent = candleData.slice(-8);
+
   let bullish = 0;
   let bearish = 0;
 
-  // EMA trend
+  // Short-term EMA direction
   if (d.ema1 > d.ema2) bullish += 2;
   else if (d.ema1 < d.ema2) bearish += 2;
 
-  if (d.ema3 > d.ema4) bullish += 1.5;
-  else if (d.ema3 < d.ema4) bearish += 1.5;
-
   // MACD momentum
-  if (d.macd.macd > d.macd.signal) bullish += 2;
-  else if (d.macd.macd < d.macd.signal) bearish += 2;
+  if (d.macd.macd > d.macd.signal) bullish += 1.5;
+  else if (d.macd.macd < d.macd.signal) bearish += 1.5;
 
-  // RSI momentum
-  if (d.rsi > 55 && d.rsi < 70) bullish += 1.5;
-  else if (d.rsi < 45 && d.rsi > 30) bearish += 1.5;
-  else if (d.rsi >= 70) bearish += 0.75;
-  else if (d.rsi <= 30) bullish += 0.75;
-  else if (d.rsi > 50) bullish += 0.35;
-  else if (d.rsi < 50) bearish += 0.35;
+  // RSI: neutral zone gives no directional points
+  if (d.rsi >= 52 && d.rsi < 68) bullish += 1.5;
+  else if (d.rsi <= 48 && d.rsi > 32) bearish += 1.5;
 
-  // Latest price movement
-  if (d.last > d.previous) bullish += 1.25;
-  else if (d.last < d.previous) bearish += 1.25;
+  // Recent price movement
+  const last = values[values.length - 1];
+  const previous = values[values.length - 2];
 
-  if (d.shortAverage > d.previousAverage) bullish += 1.25;
-  else if (d.shortAverage < d.previousAverage) bearish += 1.25;
+  if (last > previous) bullish += 0.75;
+  else if (last < previous) bearish += 0.75;
 
-  // Recent detected candle directions
-  const recentCandles = candleData.slice(-8);
+  // Overall recent movement
+  const lookback = values.slice(-12);
+  const first = lookback[0];
+  const netMove = last - first;
 
-  recentCandles.forEach((candle, index) => {
-    const weight = 0.65 + index * 0.12;
-    const strength = Math.max(0.25, candle.strength || 0.5);
-    const points = weight * strength;
-
-    if (candle.direction === "bullish") bullish += points;
-    else if (candle.direction === "bearish") bearish += points;
-  });
-
-  const difference = bullish - bearish;
-  const total = bullish + bearish || 1;
-
-  // Tie-break using recent movement, not an automatic BUY.
-  let direction;
-
-  if (difference > 0.0001) {
-    direction = "call";
-  } else if (difference < -0.0001) {
-    direction = "put";
-  } else {
-    const recentMove = values[values.length - 1] -
-      values[Math.max(0, values.length - 4)];
-
-    if (recentMove > 0) direction = "call";
-    else if (recentMove < 0) direction = "put";
-    else if (recentCandles.length) {
-      direction =
-        recentCandles[recentCandles.length - 1].direction === "bullish"
-          ? "call" : "put";
-    } else {
-      direction = "put";
-    }
+  let totalMovement = 0;
+  for (let i = 1; i < lookback.length; i++) {
+    totalMovement += Math.abs(lookback[i] - lookback[i - 1]);
   }
 
-  const signal = direction === "call" ? "BUY" : "SELL";
+  const efficiency = totalMovement > 0
+    ? Math.abs(netMove) / totalMovement
+    : 0;
 
-  // Technical agreement score, not win probability.
-  const agreement = Math.abs(difference) / total;
+  if (efficiency > 0.25 && netMove > 0) bullish += 1.5;
+  else if (efficiency > 0.25 && netMove < 0) bearish += 1.5;
+
+  // Actual detected candle directions
+  let greenCount = 0;
+  let redCount = 0;
+
+  recent.forEach(c => {
+    if (c.direction === "bullish") greenCount++;
+    if (c.direction === "bearish") redCount++;
+  });
+
+  if (recent.length >= 5) {
+    if (greenCount >= 4) bullish += 2;
+    else if (redCount >= 4) bearish += 2;
+  }
+
+  // Avoid signals against strong RSI extremes
+  if (d.rsi >= 75) bullish -= 1.5;
+  if (d.rsi <= 25) bearish -= 1.5;
+
+  const difference = bullish - bearish;
+  const total = bullish + bearish;
+  const agreement = total > 0
+    ? Math.abs(difference) / total
+    : 0;
+
+  // No forced direction and no automatic tie-break
+  let direction = "wait";
+
+  if (
+    bullish >= 4.5 &&
+    difference >= 2 &&
+    netMove > 0 &&
+    d.rsi < 75
+  ) {
+    direction = "call";
+  } else if (
+    bearish >= 4.5 &&
+    difference <= -2 &&
+    netMove < 0 &&
+    d.rsi > 25
+  ) {
+    direction = "put";
+  }
+
+  const signal =
+    direction === "call" ? "BUY" :
+    direction === "put" ? "SELL" : "WAIT";
+
   const confidence = Math.round(
     Math.min(85, 50 + agreement * 35)
   );
 
-  let trend = "Sideways / Weak";
+  let trend = "Sideways / Mixed";
 
-  if (d.ema1 > d.ema2 && d.ema3 > d.ema4) {
+  if (netMove > 0 && d.ema1 > d.ema2) {
     trend = "Bullish";
-  } else if (d.ema1 < d.ema2 && d.ema3 < d.ema4) {
+  } else if (netMove < 0 && d.ema1 < d.ema2) {
     trend = "Bearish";
   }
 
@@ -331,33 +353,28 @@ function analyzePrices(values, source, candleData = []) {
   const expiry = Number($("expiry")?.value || 60);
 
   let explanation =
-    signal + " selected from combined technical evidence. " +
-    "Bullish score: " + bullish.toFixed(2) +
-    ", bearish score: " + bearish.toFixed(2) + ". ";
+    "BUY score: " + bullish.toFixed(2) +
+    " | SELL score: " + bearish.toFixed(2) +
+    " | RSI: " + d.rsi.toFixed(1) +
+    " | Candle count: " + recent.length + ". ";
 
-  explanation += "RSI: " + d.rsi.toFixed(1) +
-    ". Recent candles detected: " + recentCandles.length + ". ";
-
-  if (agreement < 0.15) {
-    explanation += "Directional evidence is very weak.";
-  } else if (agreement < 0.35) {
-    explanation += "Directional evidence is mixed.";
+  if (direction === "wait") {
+    explanation += "Indicators mein strong agreement nahi. Trade avoid karein.";
   } else {
-    explanation += "Directional evidence is more aligned.";
+    explanation += "Multiple indicators " + signal + " ko support kar rahe hain.";
   }
 
-  if (d.rsi >= 70) {
-    explanation += " RSI overbought: reversal risk.";
-  } else if (d.rsi <= 30) {
-    explanation += " RSI oversold: reversal risk.";
-  }
+  if (d.rsi >= 70) explanation += " RSI overbought.";
+  if (d.rsi <= 30) explanation += " RSI oversold.";
 
   setText("signal", signal);
 
   const signalEl = $("signal");
   if (signalEl) {
-    signalEl.className =
-      "signal " + direction + " new-signal-blink";
+    signalEl.className = "signal " + direction;
+    if (direction !== "wait") {
+      signalEl.classList.add("new-signal-blink");
+    }
   }
 
   setText("confidence", "Technical score: " + confidence + "%");
@@ -365,41 +382,14 @@ function analyzePrices(values, source, candleData = []) {
   const bar = $("confidenceBar");
   if (bar) bar.style.width = confidence + "%";
 
-  setText(
-    "summary",
-    pair + " | " + source + " | " +
-    values.length + " values analyzed"
-  );
-
+  setText("summary", pair + " | " + source + " | " + values.length + " values");
   setText("rsi", d.rsi.toFixed(2));
-  setText(
-    "macd",
-    d.macd.macd.toFixed(5) + " / " +
-    d.macd.signal.toFixed(5)
-  );
-
-  setText(
-    "emaShort",
-    d.ema1.toFixed(5) + " / " + d.ema2.toFixed(5)
-  );
-
-  setText(
-    "emaLong",
-    d.ema3.toFixed(5) + " / " + d.ema4.toFixed(5)
-  );
-
+  setText("macd", d.macd.macd.toFixed(5) + " / " + d.macd.signal.toFixed(5));
+  setText("emaShort", d.ema1.toFixed(5) + " / " + d.ema2.toFixed(5));
+  setText("emaLong", d.ema3.toFixed(5) + " / " + d.ema4.toFixed(5));
   setText("trend", trend);
-  setText(
-    "levels",
-    d.support.toFixed(5) + " / " + d.resistance.toFixed(5)
-  );
-
-  setText(
-    "pattern",
-    "Bullish: " + bullish.toFixed(2) +
-    " | Bearish: " + bearish.toFixed(2)
-  );
-
+  setText("levels", d.support.toFixed(5) + " / " + d.resistance.toFixed(5));
+  setText("pattern", "BUY: " + bullish.toFixed(2) + " | SELL: " + bearish.toFixed(2));
   setText("explanation", explanation);
 
   lastSignal = {
@@ -412,8 +402,7 @@ function analyzePrices(values, source, candleData = []) {
     emaShort: d.ema1,
     emaLong: d.ema3,
     trend,
-    levels: d.support.toFixed(5) + " / " +
-      d.resistance.toFixed(5),
+    levels: d.support.toFixed(5) + " / " + d.resistance.toFixed(5),
     explanation,
     expiry,
     result: "",
@@ -427,8 +416,8 @@ function analyzePrices(values, source, candleData = []) {
   renderHistory();
   updateStats();
 
-  if ($("winBtn")) $("winBtn").disabled = false;
-  if ($("lossBtn")) $("lossBtn").disabled = false;
+  if ($("winBtn")) $("winBtn").disabled = signal === "WAIT";
+  if ($("lossBtn")) $("lossBtn").disabled = signal === "WAIT";
 
   startCountdown(expiry);
 
@@ -436,6 +425,7 @@ function analyzePrices(values, source, candleData = []) {
     if (signalEl) signalEl.classList.remove("new-signal-blink");
   }, 5000);
 }
+
 
 
 /* COUNTDOWN BEFORE ANALYSIS - ASYNC FIX */
