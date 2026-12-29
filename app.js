@@ -638,35 +638,27 @@ function analyzeScreenshot() {
             };
           });
 
-        // Minimum 8 detected candles
-        if (candles.length < 8) {
-          alert(
-            "Sirf " + candles.length +
-            " candle structures detect huay. " +
-            "Kam az kam 8 clear candles zaroori hain. " +
-            "Chart ko clear rakhein aur dobara try karein."
-          );
+   
+        // Dynamic candle detection
+const minimumCandles = 3;
 
-          resolve();
-          return;
-        }
+if (candles.length < minimumCandles) {
+  alert("Chart ki clear candles detect nahi huin. Behtar screenshot dein.");
+  resolve();
+  return;
+}
 
-        // Use maximum 60 visible candles
-        const recent = candles.slice(-60);
+const recent = candles.slice(-60);
+const values = recent.map(candle => candle.close);
 
-        const values = recent.map(
-          candle => candle.close
-        );
-
-        if (
-          values.length < 8 ||
-          values.some(value => !Number.isFinite(value))
-        ) {
-          alert("Screenshot data valid nahi mila.");
-          resolve();
-          return;
-        }
-
+if (
+  values.length < minimumCandles ||
+  values.some(value => !Number.isFinite(value))
+) {
+  alert("Screenshot data valid nahi mila.");
+  resolve();
+  return;
+}
         // Full detected history goes into analysis
         analyzePrices(
           values,
