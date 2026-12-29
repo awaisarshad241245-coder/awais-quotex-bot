@@ -439,14 +439,6 @@ function analyzePrices(values, source, candleData = []) {
 }
 
 
-
-  // Stop blinking after 5 seconds.
-  setTimeout(() => {
-    if (signalEl) signalEl.classList.remove("new-signal-blink");
-  }, 5000);
-}
-
-
 /* COUNTDOWN BEFORE ANALYSIS - ASYNC FIX */
 
 function runCountdown(callback) {
