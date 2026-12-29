@@ -1,13 +1,11 @@
 
 /* =========================================================
    TRADE WITH ABDULLAH BOT
-   BUY / SELL ONLY + OTC PAIRS
-   License + Screenshot + Manual Analysis + History + Stats
+   Improved analysis + 3-2-1 countdown + NEW SIGNAL blink
+   Existing license, history, settings and pairs preserved
 ========================================================= */
 
 "use strict";
-
-/* ---------------- CONFIGURATION ---------------- */
 
 const $ = id => document.getElementById(id);
 
@@ -19,58 +17,23 @@ const HISTORY_KEY = "aqb_final_history";
 const LICENSE_KEY = "awq_license_key";
 const SETTINGS_KEY = "aqb_settings";
 
-
-/* QUOTEX OTC + LIVE CURRENCY PAIRS */
+/* PAIRS */
 
 const PAIRS = [
-  // OTC PAIRS
-  "USD/ZAR OTC",
-  "NZD/USD OTC",
-  "EUR/NZD OTC",
-  "NZD/JPY OTC",
-  "EUR/GBP OTC",
-  "NZD/CAD OTC",
-  "USD/COP OTC",
-  "USD/IDR OTC",
-  "USD/MXN OTC",
-  "USD/PHP OTC",
-  "GBP/NZD OTC",
-  "USD/ARS OTC",
-  "USD/DZD OTC",
-  "USD/BRL OTC",
-  "NZD/CHF OTC",
-  "USD/BDT OTC",
-  "USD/EGP OTC",
-  "USD/NGN OTC",
-  "USD/PKR OTC",
-  "USD/INR OTC",
-  "AUD/NZD OTC",
+  "USD/ZAR OTC", "NZD/USD OTC", "EUR/NZD OTC",
+  "NZD/JPY OTC", "EUR/GBP OTC", "NZD/CAD OTC",
+  "USD/COP OTC", "USD/IDR OTC", "USD/MXN OTC",
+  "USD/PHP OTC", "GBP/NZD OTC", "USD/ARS OTC",
+  "USD/DZD OTC", "USD/BRL OTC", "NZD/CHF OTC",
+  "USD/BDT OTC", "USD/EGP OTC", "USD/NGN OTC",
+  "USD/PKR OTC", "USD/INR OTC", "AUD/NZD OTC",
   "CAD/CHF OTC",
-
-  // LIVE PAIRS
-  "EUR/JPY",
-  "EUR/USD",
-  "GBP/JPY",
-  "AUD/JPY",
-  "CAD/JPY",
-  "CHF/JPY",
-  "EUR/AUD",
-  "AUD/CAD",
-  "AUD/CHF",
-  "EUR/CAD",
-  "EUR/CHF",
-  "GBP/USD",
-  "USD/CAD",
-  "AUD/USD",
-  "GBP/AUD",
-  "GBP/CAD",
-  "GBP/CHF",
-  "USD/CHF",
-  "USD/JPY"
+  "EUR/JPY", "EUR/USD", "GBP/JPY", "AUD/JPY",
+  "CAD/JPY", "CHF/JPY", "EUR/AUD", "AUD/CAD",
+  "AUD/CHF", "EUR/CAD", "EUR/CHF", "GBP/USD",
+  "USD/CAD", "AUD/USD", "GBP/AUD", "GBP/CAD",
+  "GBP/CHF", "USD/CHF", "USD/JPY"
 ];
-
-
- 
 
 let history = [];
 let settings = {};
@@ -78,8 +41,9 @@ let currentImage = null;
 let lastSignal = null;
 let timerInterval = null;
 let timerRemaining = 0;
+let analysisBusy = false;
 
-/* ---------------- STORAGE ---------------- */
+/* STORAGE */
 
 function readStorage(key, fallback) {
   try {
@@ -104,7 +68,7 @@ if (!Array.isArray(history)) history = [];
 settings = readStorage(SETTINGS_KEY, {});
 if (!settings || typeof settings !== "object") settings = {};
 
-/* ---------------- HELPERS ---------------- */
+/* HELPERS */
 
 function setText(id, value) {
   const el = $(id);
@@ -112,8 +76,8 @@ function setText(id, value) {
 }
 
 function numberSetting(id, fallback) {
-  const value = Number(settings[id]);
-  return Number.isFinite(value) && value > 0 ? value : fallback;
+  const n = Number(settings[id]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 function dateValue(value) {
@@ -122,16 +86,13 @@ function dateValue(value) {
 }
 
 function escapeHTML(value) {
-  return String(value ?? "").replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[char]);
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;"
+  })[c]);
 }
 
-/* ---------------- OTC PAIRS ---------------- */
+/* PAIRS */
 
 function setupPairs() {
   const select = $("pair");
@@ -149,24 +110,20 @@ function setupPairs() {
 
   select.value = PAIRS.includes(oldPair)
     ? oldPair
-    : "EUR/USD OTC";
+    : "EUR/USD";
 
   const search = $("pairSearch");
 
   if (search) {
     search.addEventListener("input", () => {
-      const query = search.value.toLowerCase().trim();
-
-      const match = PAIRS.find(pair =>
-        pair.toLowerCase().includes(query)
-      );
-
+      const q = search.value.toLowerCase().trim();
+      const match = PAIRS.find(p => p.toLowerCase().includes(q));
       if (match) select.value = match;
     });
   }
 }
 
-/* ---------------- TABS ---------------- */
+/* TABS */
 
 function setupTabs() {
   document.querySelectorAll("[data-tab]").forEach(button => {
@@ -175,8 +132,8 @@ function setupTabs() {
         b.classList.remove("active")
       );
 
-      document.querySelectorAll(".panel").forEach(panel =>
-        panel.classList.remove("active")
+      document.querySelectorAll(".panel").forEach(p =>
+        p.classList.remove("active")
       );
 
       button.classList.add("active");
@@ -190,20 +147,19 @@ function setupTabs() {
   });
 }
 
-/* ---------------- INDICATORS ---------------- */
+/* INDICATORS */
 
 function calculateEMA(values, period) {
   if (!values.length) return 0;
 
-  const multiplier = 2 / (period + 1);
-  let result = values[0];
+  const k = 2 / (period + 1);
+  let ema = values[0];
 
   for (let i = 1; i < values.length; i++) {
-    result = values[i] * multiplier +
-      result * (1 - multiplier);
+    ema = values[i] * k + ema * (1 - k);
   }
 
-  return result;
+  return ema;
 }
 
 function calculateRSI(values, period) {
@@ -214,51 +170,39 @@ function calculateRSI(values, period) {
 
   for (let i = values.length - period; i < values.length; i++) {
     const change = values[i] - values[i - 1];
-
     if (change > 0) gains += change;
     else losses += Math.abs(change);
   }
 
-  if (losses === 0) return 100;
-
+  if (losses === 0) return gains === 0 ? 50 : 100;
   if (gains === 0) return 0;
 
   const rs = gains / losses;
-  return 100 - (100 / (1 + rs));
+  return 100 - 100 / (1 + rs);
 }
 
 function calculateMACD(values) {
-  const fastPeriod = numberSetting("macdFast", 12);
-  const slowPeriod = numberSetting("macdSlow", 26);
+  const fast = numberSetting("macdFast", 12);
+  const slow = numberSetting("macdSlow", 26);
   const signalPeriod = numberSetting("macdSignal", 9);
 
   const differences = [];
 
-  for (let i = 1; i < values.length; i++) {
+  for (let i = 0; i < values.length; i++) {
     const part = values.slice(0, i + 1);
-
     differences.push(
-      calculateEMA(part, fastPeriod) -
-      calculateEMA(part, slowPeriod)
+      calculateEMA(part, fast) - calculateEMA(part, slow)
     );
   }
 
-  const macd = differences.length
-    ? differences[differences.length - 1]
-    : 0;
-
-  const signal = differences.length
-    ? calculateEMA(differences, signalPeriod)
-    : 0;
+  const macd = differences[differences.length - 1] || 0;
+  const signal = calculateEMA(differences, signalPeriod);
 
   return { macd, signal };
 }
 
 function calculateIndicators(values) {
-  const rsi = calculateRSI(
-    values,
-    numberSetting("rsiPeriod", 14)
-  );
+  const rsi = calculateRSI(values, numberSetting("rsiPeriod", 14));
 
   const ema1 = calculateEMA(values, numberSetting("ema1", 9));
   const ema2 = calculateEMA(values, numberSetting("ema2", 20));
@@ -271,48 +215,27 @@ function calculateIndicators(values) {
   const support = Math.min(...recent);
   const resistance = Math.max(...recent);
 
-  let score = 0;
-
-  if (ema1 > ema2) score++;
-  else if (ema1 < ema2) score--;
-
-  if (ema3 > ema4) score++;
-  else if (ema3 < ema4) score--;
-
-  if (macd.macd > macd.signal) score++;
-  else if (macd.macd < macd.signal) score--;
-
-  if (rsi >= 50 && rsi < 70) score += 0.5;
-  else if (rsi > 30 && rsi < 50) score -= 0.5;
-  else if (rsi >= 70) score -= 0.5;
-  else if (rsi <= 30) score += 0.5;
-
   const last = values[values.length - 1];
   const previous = values[values.length - 2];
 
-  if (last > previous) score += 0.5;
-  else if (last < previous) score -= 0.5;
+  const shortAverage =
+    values.slice(-5).reduce((a, b) => a + b, 0) / 5;
 
-  const shortAverage = values.slice(-5).reduce((a, b) => a + b, 0) / 5;
-  const previousAverage = values.slice(-10, -5).reduce((a, b) => a + b, 0) / 5;
-
-  if (shortAverage > previousAverage) score += 0.5;
-  else if (shortAverage < previousAverage) score -= 0.5;
+  const previousAverage =
+    values.slice(-10, -5).reduce((a, b) => a + b, 0) / 5;
 
   return {
-    rsi, ema1, ema2, ema3, ema4,
-    macd, support, resistance, score,
-    last, previous,
-    shortAverage,
-    previousAverage
+    rsi, ema1, ema2, ema3, ema4, macd,
+    support, resistance, last, previous,
+    shortAverage, previousAverage
   };
 }
 
-/* ---------------- BUY / SELL ANALYSIS ---------------- */
+/* SCORING ENGINE */
 
 function analyzePrices(values, source) {
   if (!Array.isArray(values) || values.length < 15) {
-    alert("Analysis ke liye kam az kam 15 candle values chahiye.");
+    alert("Analysis ke liye kam az kam 15 price values chahiye.");
     return;
   }
 
@@ -321,77 +244,83 @@ function analyzePrices(values, source) {
     return;
   }
 
-  const data = calculateIndicators(values);
+  const d = calculateIndicators(values);
 
-  /*
-    WAIT REMOVED.
-    Direction is selected using indicator score.
-    If score is neutral, short-term momentum is used.
-  */
+  // Each indicator contributes to directional evidence.
+  let bullish = 0;
+  let bearish = 0;
 
-  let direction;
+  if (d.ema1 > d.ema2) bullish += 2;
+  else bearish += 2;
 
-  if (data.score > 0) {
-    direction = "call";
-  } else if (data.score < 0) {
-    direction = "put";
-  } else if (data.shortAverage > data.previousAverage) {
-    direction = "call";
-  } else if (data.shortAverage < data.previousAverage) {
-    direction = "put";
-  } else if (data.last >= data.previous) {
-    direction = "call";
-  } else {
-    direction = "put";
-  }
+  if (d.ema3 > d.ema4) bullish += 1.5;
+  else bearish += 1.5;
 
+  if (d.macd.macd > d.macd.signal) bullish += 2;
+  else bearish += 2;
+
+  if (d.rsi > 52 && d.rsi < 68) bullish += 1.5;
+  else if (d.rsi < 48 && d.rsi > 32) bearish += 1.5;
+  else if (d.rsi >= 68) bearish += 0.5;
+  else if (d.rsi <= 32) bullish += 0.5;
+
+  if (d.last > d.previous) bullish += 1;
+  else if (d.last < d.previous) bearish += 1;
+
+  if (d.shortAverage > d.previousAverage) bullish += 1;
+  else if (d.shortAverage < d.previousAverage) bearish += 1;
+
+  const difference = bullish - bearish;
+  const direction = difference >= 0 ? "call" : "put";
   const signal = direction === "call" ? "BUY" : "SELL";
 
-  const strength = Math.min(4, Math.abs(data.score));
+  const total = bullish + bearish || 1;
+  const agreement = Math.abs(difference) / total;
 
-  const confidence = Math.min(
-    85,
-    Math.max(50, Math.round(50 + strength * 8))
+  // Heuristic technical score, NOT a win probability.
+  const confidence = Math.round(
+    Math.min(85, 50 + agreement * 35)
   );
 
   let trend = "Sideways / Weak";
 
-  if (data.ema1 > data.ema2 && data.ema3 > data.ema4) {
+  if (d.ema1 > d.ema2 && d.ema3 > d.ema4) {
     trend = "Bullish";
-  } else if (data.ema1 < data.ema2 && data.ema3 < data.ema4) {
+  } else if (d.ema1 < d.ema2 && d.ema3 < d.ema4) {
     trend = "Bearish";
   }
 
-  const pair = $("pair").value;
-  const expiry = Number($("expiry").value);
+  const pair = $("pair")?.value || "Unknown pair";
+  const expiry = Number($("expiry")?.value || 60);
 
-  let explanation = "";
+  let explanation =
+    signal + " selected from indicator comparison. " +
+    "Bullish score: " + bullish.toFixed(1) +
+    ", bearish score: " + bearish.toFixed(1) + ".";
 
-  if (signal === "BUY") {
-    explanation =
-      "BUY direction selected. Technical score bullish side par hai. " +
-      "Entry se pehle chart par candle confirmation zaroor check karein.";
-  } else {
-    explanation =
-      "SELL direction selected. Technical score bearish side par hai. " +
-      "Entry se pehle chart par candle confirmation zaroor check karein.";
+  if (d.rsi >= 70) {
+    explanation += " RSI overbought: reversal risk.";
+  } else if (d.rsi <= 30) {
+    explanation += " RSI oversold: reversal risk.";
   }
 
-  if (data.rsi >= 70) {
-    explanation += " RSI overbought zone mein hai; reversal ka risk ho sakta hai.";
-  } else if (data.rsi <= 30) {
-    explanation += " RSI oversold zone mein hai; reversal ka risk ho sakta hai.";
-  }
-
-  if (Math.abs(data.score) < 1) {
-    explanation += " Indicators weak hain; is signal ka confidence low hai.";
+  if (agreement < 0.2) {
+    explanation += " Indicators are conflicting; technical confidence is weak.";
+  } else if (agreement > 0.65) {
+    explanation += " Indicators show stronger directional agreement.";
   }
 
   setText("signal", signal);
-  $("signal").className = "signal " + direction;
+
+  const signalEl = $("signal");
+  if (signalEl) {
+    signalEl.className = "signal " + direction + " new-signal-blink";
+  }
 
   setText("confidence", "Technical score: " + confidence + "%");
-  $("confidenceBar").style.width = confidence + "%";
+
+  const bar = $("confidenceBar");
+  if (bar) bar.style.width = confidence + "%";
 
   setText(
     "summary",
@@ -399,36 +328,33 @@ function analyzePrices(values, source) {
     values.length + " values analyzed"
   );
 
-  setText("rsi", data.rsi.toFixed(2));
-
+  setText("rsi", d.rsi.toFixed(2));
   setText(
     "macd",
-    data.macd.macd.toFixed(5) + " / " +
-    data.macd.signal.toFixed(5)
+    d.macd.macd.toFixed(5) + " / " + d.macd.signal.toFixed(5)
   );
 
   setText(
     "emaShort",
-    data.ema1.toFixed(5) + " / " + data.ema2.toFixed(5)
+    d.ema1.toFixed(5) + " / " + d.ema2.toFixed(5)
   );
 
   setText(
     "emaLong",
-    data.ema3.toFixed(5) + " / " + data.ema4.toFixed(5)
+    d.ema3.toFixed(5) + " / " + d.ema4.toFixed(5)
   );
 
   setText("trend", trend);
 
   setText(
     "levels",
-    data.support.toFixed(5) + " / " +
-    data.resistance.toFixed(5)
+    d.support.toFixed(5) + " / " + d.resistance.toFixed(5)
   );
 
   setText(
     "pattern",
-    "Score: " + data.score.toFixed(1) +
-    " | Source: " + source
+    "Bullish: " + bullish.toFixed(1) +
+    " | Bearish: " + bearish.toFixed(1)
   );
 
   setText("explanation", explanation);
@@ -438,13 +364,13 @@ function analyzePrices(values, source) {
     pair,
     signal,
     confidence,
-    rsi: data.rsi,
-    macd: data.macd.macd,
-    emaShort: data.ema1,
-    emaLong: data.ema3,
+    rsi: d.rsi,
+    macd: d.macd.macd,
+    emaShort: d.ema1,
+    emaLong: d.ema3,
     trend,
-    levels: data.support.toFixed(5) + " / " +
-      data.resistance.toFixed(5),
+    levels: d.support.toFixed(5) + " / " +
+      d.resistance.toFixed(5),
     explanation,
     expiry,
     result: "",
@@ -458,17 +384,71 @@ function analyzePrices(values, source) {
   renderHistory();
   updateStats();
 
-  $("winBtn").disabled = false;
-  $("lossBtn").disabled = false;
+  if ($("winBtn")) $("winBtn").disabled = false;
+  if ($("lossBtn")) $("lossBtn").disabled = false;
 
   startCountdown(expiry);
+
+  // Stop blinking after 5 seconds.
+  setTimeout(() => {
+    if (signalEl) signalEl.classList.remove("new-signal-blink");
+  }, 5000);
 }
 
-/* ---------------- MANUAL PRICES ---------------- */
+/* COUNTDOWN BEFORE ANALYSIS */
+
+function runCountdown(callback) {
+  if (analysisBusy) return;
+
+  analysisBusy = true;
+
+  const button = $("analyzeBtn");
+  const manualButton = $("manualBtn");
+
+  if (button) button.disabled = true;
+  if (manualButton) manualButton.disabled = true;
+
+  const signalEl = $("signal");
+  let count = 3;
+
+  function tick() {
+    if (count > 0) {
+      setText("signal", String(count));
+      if (signalEl) {
+        signalEl.className = "signal countdown-number";
+      }
+
+      count--;
+      setTimeout(tick, 1000);
+      return;
+    }
+
+    setText("signal", "ANALYZING...");
+
+    setTimeout(() => {
+      try {
+        callback();
+      } finally {
+        setTimeout(() => {
+          analysisBusy = false;
+          if (button && currentImage) button.disabled = false;
+          if (manualButton) manualButton.disabled = false;
+        }, 300);
+      }
+    }, 400);
+  }
+
+  tick();
+}
+
+/* MANUAL ANALYSIS */
 
 function setupManualAnalysis() {
-  $("manualBtn").addEventListener("click", () => {
-    const raw = $("closes").value.trim();
+  const button = $("manualBtn");
+  if (!button) return;
+
+  button.addEventListener("click", () => {
+    const raw = $("closes")?.value.trim() || "";
 
     const values = raw
       .split(/[\s,;]+/)
@@ -476,24 +456,26 @@ function setupManualAnalysis() {
       .map(Number);
 
     if (values.length < 15 || values.some(v => !Number.isFinite(v))) {
-      alert("Kam az kam 15 valid close prices comma se enter karein.");
+      alert("Kam az kam 15 valid close prices enter karein.");
       return;
     }
 
-    analyzePrices(values, "Manual prices");
+    runCountdown(() => analyzePrices(values, "Manual prices"));
   });
 }
 
-/* ---------------- SCREENSHOT ---------------- */
+/* SCREENSHOT UPLOAD */
 
 function setupImageUpload() {
-  $("image").addEventListener("change", event => {
-    const file = event.target.files[0];
+  const upload = $("image");
+  if (!upload) return;
 
+  upload.addEventListener("change", event => {
+    const file = event.target.files[0];
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      alert("Please valid image select karein.");
+      alert("Valid image select karein.");
       return;
     }
 
@@ -505,20 +487,12 @@ function setupImageUpload() {
       $("preview").src = currentImage;
       $("preview").style.display = "block";
       $("analyzeBtn").disabled = false;
-
-      const filename = file.name.toLowerCase();
-
-      const match = PAIRS.find(pair =>
-        filename.includes(pair.toLowerCase().replace(/\s/g, ""))
-      );
-
-      if (match) $("pair").value = match;
     };
 
     reader.readAsDataURL(file);
   });
 
-  $("clearImage").addEventListener("click", () => {
+  $("clearImage")?.addEventListener("click", () => {
     currentImage = null;
     $("image").value = "";
     $("preview").src = "";
@@ -526,14 +500,22 @@ function setupImageUpload() {
     $("analyzeBtn").disabled = true;
   });
 
-  $("analyzeBtn").addEventListener("click", analyzeScreenshot);
+  $("analyzeBtn")?.addEventListener("click", () => {
+    if (!currentImage) {
+      alert("Pehle screenshot upload karein.");
+      return;
+    }
+
+    runCountdown(analyzeScreenshot);
+  });
 }
 
+/* SCREENSHOT PIXEL ANALYSIS
+   Approximate visual proxy only; not true OHLC candles.
+*/
+
 function analyzeScreenshot() {
-  if (!currentImage) {
-    alert("Pehle screenshot upload karein.");
-    return;
-  }
+  if (!currentImage) return;
 
   const image = new Image();
 
@@ -547,12 +529,11 @@ function analyzeScreenshot() {
 
     canvas.width = width;
     canvas.height = height;
-
     ctx.drawImage(image, 0, 0, width, height);
 
     const pixels = ctx.getImageData(0, 0, width, height).data;
-
     const buckets = 60;
+
     const sums = Array(buckets).fill(0);
     const counts = Array(buckets).fill(0);
 
@@ -583,15 +564,14 @@ function analyzeScreenshot() {
 
     for (let i = 0; i < buckets; i++) {
       if (counts[i] > 0) {
-        const averageY = sums[i] / counts[i];
-        values.push(height - averageY);
+        values.push(height - sums[i] / counts[i]);
       }
     }
 
     if (values.length < 15) {
       alert(
-        "Screenshot se candles clear detect nahi huay. " +
-        "Chart crop karein ya manual close prices use karein."
+        "Screenshot se enough chart data detect nahi hua. " +
+        "Chart ko crop karke dobara try karein ya manual prices use karein."
       );
       return;
     }
@@ -606,11 +586,10 @@ function analyzeScreenshot() {
   image.src = currentImage;
 }
 
-/* ---------------- COUNTDOWN ---------------- */
+/* EXPIRY TIMER */
 
 function startCountdown(seconds) {
   clearInterval(timerInterval);
-
   timerRemaining = seconds;
 
   function tick() {
@@ -620,14 +599,13 @@ function startCountdown(seconds) {
       return;
     }
 
-    const minutes = Math.floor(timerRemaining / 60);
-    const secondsLeft = timerRemaining % 60;
+    const m = Math.floor(timerRemaining / 60);
+    const s = timerRemaining % 60;
 
     setText(
       "countdown",
-      "Expiry: " +
-      String(minutes).padStart(2, "0") + ":" +
-      String(secondsLeft).padStart(2, "0")
+      "Expiry: " + String(m).padStart(2, "0") +
+      ":" + String(s).padStart(2, "0")
     );
 
     timerRemaining--;
@@ -637,7 +615,7 @@ function startCountdown(seconds) {
   timerInterval = setInterval(tick, 1000);
 }
 
-/* ---------------- WIN / LOSS ---------------- */
+/* WIN / LOSS */
 
 function recordResult(result) {
   if (!lastSignal) {
@@ -646,7 +624,6 @@ function recordResult(result) {
   }
 
   const item = history.find(x => x.id === lastSignal.id);
-
   if (!item) return;
 
   if (item.result) {
@@ -668,11 +645,11 @@ function recordResult(result) {
 }
 
 function setupResultButtons() {
-  $("winBtn").addEventListener("click", () => recordResult("WIN"));
-  $("lossBtn").addEventListener("click", () => recordResult("LOSS"));
+  $("winBtn")?.addEventListener("click", () => recordResult("WIN"));
+  $("lossBtn")?.addEventListener("click", () => recordResult("LOSS"));
 }
 
-/* ---------------- HISTORY ---------------- */
+/* HISTORY */
 
 function renderHistory() {
   const container = $("historyTable");
@@ -687,15 +664,10 @@ function renderHistory() {
     <table class="history">
       <thead>
         <tr>
-          <th>Date</th>
-          <th>Pair</th>
-          <th>Signal</th>
-          <th>Score</th>
-          <th>Result</th>
+          <th>Date</th><th>Pair</th><th>Signal</th>
+          <th>Score</th><th>Result</th>
         </tr>
-      </thead>
-      <tbody>
-  `;
+      </thead><tbody>`;
 
   history.slice(0, 100).forEach(item => {
     html += `
@@ -705,15 +677,13 @@ function renderHistory() {
         <td>${escapeHTML(item.signal)}</td>
         <td>${escapeHTML(item.confidence)}%</td>
         <td>${escapeHTML(item.result || "Pending")}</td>
-      </tr>
-    `;
+      </tr>`;
   });
 
-  html += "</tbody></table>";
-  container.innerHTML = html;
+  container.innerHTML = html + "</tbody></table>";
 }
 
-/* ---------------- STATISTICS ---------------- */
+/* STATS */
 
 function updateStats() {
   const completed = history.filter(x =>
@@ -746,10 +716,9 @@ function updateStats() {
 
   const now = new Date();
 
-  const today = completed.filter(x => {
-    const d = dateValue(x.resultDate || x.date);
-    return d.toDateString() === now.toDateString();
-  });
+  const today = completed.filter(x =>
+    dateValue(x.resultDate || x.date).toDateString() === now.toDateString()
+  );
 
   const weekStart = new Date(now);
   weekStart.setDate(now.getDate() - ((now.getDay() + 6) % 7));
@@ -767,20 +736,20 @@ function updateStats() {
 
   function groupRate(items) {
     if (!items.length) return "0%";
-    const count = items.filter(x => x.result === "WIN").length;
-    return Math.round(count / items.length * 100) + "%";
+    return Math.round(
+      items.filter(x => x.result === "WIN").length / items.length * 100
+    ) + "%";
   }
 
   setText("dayN", today.length);
   setText("weekN", week.length);
   setText("monthN", month.length);
-
   setText("dayRate", groupRate(today));
   setText("weekRate", groupRate(week));
   setText("monthRate", groupRate(month));
 }
 
-/* ---------------- EXPORT CSV ---------------- */
+/* EXPORT */
 
 function exportCSV() {
   if (!history.length) {
@@ -792,29 +761,16 @@ function exportCSV() {
     ["Date", "Pair", "Signal", "Confidence", "RSI", "MACD", "Trend", "Result"]
   ];
 
-  history.forEach(item => {
-    rows.push([
-      item.date,
-      item.pair,
-      item.signal,
-      item.confidence,
-      item.rsi,
-      item.macd,
-      item.trend,
-      item.result
-    ]);
-  });
+  history.forEach(item => rows.push([
+    item.date, item.pair, item.signal, item.confidence,
+    item.rsi, item.macd, item.trend, item.result
+  ]));
 
   const csv = rows.map(row =>
-    row.map(value =>
-      '"' + String(value ?? "").replace(/"/g, '""') + '"'
-    ).join(",")
+    row.map(v => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(",")
   ).join("\n");
 
-  const blob = new Blob([csv], {
-    type: "text/csv;charset=utf-8;"
-  });
-
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
 
@@ -825,13 +781,11 @@ function exportCSV() {
   URL.revokeObjectURL(url);
 }
 
-/* ---------------- HISTORY BUTTONS ---------------- */
+/* HISTORY BUTTONS */
 
 function setupHistoryButtons() {
-  $("deleteHistory").addEventListener("click", () => {
-    if (!confirm("Kya aap poori history delete karna chahte hain?")) {
-      return;
-    }
+  $("deleteHistory")?.addEventListener("click", () => {
+    if (!confirm("Kya aap poori history delete karna chahte hain?")) return;
 
     history = [];
     lastSignal = null;
@@ -844,26 +798,24 @@ function setupHistoryButtons() {
     $("lossBtn").disabled = true;
   });
 
-  $("exportBtn").addEventListener("click", exportCSV);
+  $("exportBtn")?.addEventListener("click", exportCSV);
 }
 
-/* ---------------- SETTINGS ---------------- */
+/* SETTINGS */
 
 function setupSettings() {
   const ids = [
-    "rsiPeriod", "macdFast", "macdSlow",
-    "macdSignal", "ema1", "ema2", "ema3", "ema4"
+    "rsiPeriod", "macdFast", "macdSlow", "macdSignal",
+    "ema1", "ema2", "ema3", "ema4"
   ];
 
   ids.forEach(id => {
-    if (settings[id] && $(id)) {
-      $(id).value = settings[id];
-    }
+    if (settings[id] && $(id)) $(id).value = settings[id];
   });
 
-  $("saveSettings").addEventListener("click", () => {
+  $("saveSettings")?.addEventListener("click", () => {
     ids.forEach(id => {
-      settings[id] = Number($(id).value);
+      if ($(id)) settings[id] = Number($(id).value);
     });
 
     saveSettingsData();
@@ -871,7 +823,35 @@ function setupSettings() {
   });
 }
 
-/* ---------------- LICENSE SYSTEM ---------------- */
+/* SIGNAL ANIMATION STYLE */
+
+function setupSignalStyle() {
+  if ($("abdullahSignalStyle")) return;
+
+  const style = document.createElement("style");
+  style.id = "abdullahSignalStyle";
+
+  style.textContent = `
+    .new-signal-blink {
+      animation: abdullahBlink .65s ease-in-out 7;
+      font-weight: 900 !important;
+    }
+
+    .countdown-number {
+      font-size: 2em !important;
+      font-weight: 900 !important;
+    }
+
+    @keyframes abdullahBlink {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: .25; transform: scale(1.08); }
+    }
+  `;
+
+  document.head.appendChild(style);
+}
+
+/* LICENSE SYSTEM */
 
 async function verifyLicense(key, activate = false) {
   const message = $("licenseMsg");
@@ -882,7 +862,7 @@ async function verifyLicense(key, activate = false) {
   if (!key) {
     if (message) message.textContent = "License key enter karein.";
     return false;
-     }
+  }
 
   if (message) {
     message.textContent = "License server se connection ho raha hai...";
@@ -897,9 +877,7 @@ async function verifyLicense(key, activate = false) {
 
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key })
     });
 
@@ -909,7 +887,7 @@ async function verifyLicense(key, activate = false) {
       data = await response.json();
     } catch (e) {
       throw new Error("License server ka response samajh nahi aaya.");
-    }
+       }
 
     if (!response.ok || !data || data.ok !== true) {
       throw new Error(
@@ -921,7 +899,7 @@ async function verifyLicense(key, activate = false) {
 
     localStorage.setItem(LICENSE_KEY, key);
 
-     $("licenseGate").style.display = "none";
+    if ($("licenseGate")) $("licenseGate").style.display = "none";
     document.body.classList.remove("locked");
 
     setText("licenseStatus", "Lifetime license verified successfully.");
@@ -944,18 +922,17 @@ async function verifyLicense(key, activate = false) {
 }
 
 function setupLicense() {
-  $("activateLicense").addEventListener("click", () => {
-    const key = $("licenseKey").value.trim();
-    verifyLicense(key, true);
+  $("activateLicense")?.addEventListener("click", () => {
+    verifyLicense($("licenseKey").value, true);
   });
-
-  $("licenseKey").addEventListener("keydown", event => {
+   
+  $("licenseKey")?.addEventListener("keydown", event => {
     if (event.key === "Enter") {
       verifyLicense($("licenseKey").value, true);
-       }
+    }
   });
 
-  $("checkLicense").addEventListener("click", async () => {
+  $("checkLicense")?.addEventListener("click", async () => {
     const key = localStorage.getItem(LICENSE_KEY);
 
     if (!key) {
@@ -978,9 +955,10 @@ function setupLicense() {
   }
 }
 
-/* ---------------- START APP ---------------- */
+/* START APP */
 
 function startApp() {
+  setupSignalStyle();
   setupPairs();
   setupTabs();
   setupManualAnalysis();
@@ -989,7 +967,8 @@ function startApp() {
   setupHistoryButtons();
   setupSettings();
   setupLicense();
-   renderHistory();
+
+  renderHistory();
   updateStats();
 }
 
