@@ -236,7 +236,7 @@ function calculateIndicators(values) {
 
 function analyzePrices(values, source, candleData = []) {
   const isScreenshot = String(source).toLowerCase().includes("screenshot");
-  const minimum = isScreenshot ? 12 : 3;
+  const minimum = 3;
 
   if (!Array.isArray(values) || values.length < minimum) {
     alert("Reliable analysis ke liye kam az kam " + minimum + " values/candles chahiye.");
@@ -502,9 +502,7 @@ function analyzeScreenshot() {
           willReadFrequently: true
         });
 
-        if (!ctx) {
-          throw new Error("Canvas unavailable");
-        }
+        if (!ctx) throw new Error("Canvas unavailable");
 
         ctx.drawImage(image, 0, 0, width, height);
 
@@ -519,11 +517,9 @@ function analyzeScreenshot() {
 
         const columns = [];
 
-        // Detect dominant red/green candle pixels in each column
         for (let x = startX; x < endX; x++) {
           let green = 0;
           let red = 0;
-
           let greenTop = height;
           let greenBottom = 0;
           let redTop = height;
@@ -531,28 +527,17 @@ function analyzeScreenshot() {
 
           for (let y = startY; y < endY; y++) {
             const i = (y * width + x) * 4;
-
             const r = pixels[i];
             const g = pixels[i + 1];
             const b = pixels[i + 2];
 
-            const isGreen =
-              g > 65 &&
-              g > r * 1.20 &&
-              g > b * 1.10;
-
-            const isRed =
-              r > 65 &&
-              r > g * 1.20 &&
-              r > b * 1.10;
-
-            if (isGreen) {
+            if (g > 65 && g > r * 1.2 && g > b * 1.1) {
               green++;
               greenTop = Math.min(greenTop, y);
               greenBottom = Math.max(greenBottom, y);
             }
 
-            if (isRed) {
+            if (r > 65 && r > g * 1.2 && r > b * 1.1) {
               red++;
               redTop = Math.min(redTop, y);
               redBottom = Math.max(redBottom, y);
@@ -562,30 +547,25 @@ function analyzeScreenshot() {
           let direction = null;
           let top = 0;
           let bottom = 0;
-          let strength = 0;
 
-          if (green >= 3 && green > red * 1.20) {
+          if (green > red && green >= 2) {
             direction = "bullish";
             top = greenTop;
             bottom = greenBottom;
-            strength = green / Math.max(1, green + red);
-          } else if (red >= 3 && red > green * 1.20) {
+          } else if (red > green && red >= 2) {
             direction = "bearish";
             top = redTop;
             bottom = redBottom;
-            strength = red / Math.max(1, green + red);
           }
 
           columns.push({
             x,
             direction,
             top,
-            bottom,
-            strength
+            bottom
           });
         }
 
-        // Group neighbouring columns belonging to the same candle
         const groups = [];
         let group = null;
 
@@ -608,61 +588,42 @@ function analyzeScreenshot() {
               lastX: col.x,
               top: col.top,
               bottom: col.bottom,
-              strengthTotal: col.strength,
               count: 1
             };
-
             groups.push(group);
           } else {
             group.lastX = col.x;
             group.top = Math.min(group.top, col.top);
             group.bottom = Math.max(group.bottom, col.bottom);
-            group.strengthTotal += col.strength;
             group.count++;
           }
         }
 
-        // Reject tiny marks, indicators and unusually wide regions
         const candles = groups
-          .filter(g => {
-            const candleWidth = g.lastX - g.firstX + 1;
-            const candleHeight = g.bottom - g.top;
+          .filter(g =>
+            g.count >= 1 &&
+            g.lastX - g.firstX + 1 <= 22 &&
+            g.bottom - g.top >= 2
+          )
+          .map(g => ({
+            direction: g.direction,
+            strength: 1,
+            close:
+              height - (
+                g.direction === "bullish"
+                  ? g.top
+                  : g.bottom
+              ),
+            range: g.bottom - g.top
+          }));
 
-            return (
-              g.count >= 2 &&
-              candleWidth <= 18 &&
-              candleHeight >= 3
-            );
-          })
-          .map(g => {
-            // Approximate candle close based on candle colour
-            const closeY =
-              g.direction === "bullish"
-                ? g.top
-                : g.bottom;
-
-            return {
-              direction: g.direction,
-              strength:
-                g.strengthTotal / Math.max(1, g.count),
-              close: height - closeY,
-              range: g.bottom - g.top
-            };
-          });
-
-        // Never create artificial candles when detection fails
-        if (candles.length < 12) {
+        // No minimum 12-candle restriction
+        if (candles.length < 2) {
           setText("signal", "WAIT");
           setText(
             "explanation",
-            "Clear candle detection insufficient. Chart ko zoom karke screenshot lein."
+            "Chart ke pixels se candle direction clear nahi hui. Chart zoom karke try karein."
           );
-
-          alert(
-            "12 clear candles detect nahi huin. " +
-            "Chart ko zoom karke dobara screenshot lein."
-          );
-
           resolve();
           return;
         }
@@ -670,17 +631,13 @@ function analyzeScreenshot() {
         const recent = candles.slice(-60);
         const values = recent.map(c => c.close);
 
-        if (
-          values.length < 12 ||
-          values.some(v => !Number.isFinite(v))
-        ) {
-          throw new Error("Candle data invalid");
+        if (values.some(v => !Number.isFinite(v))) {
+          throw new Error("Invalid chart values");
         }
 
-        // Send detected candle estimates to existing analysis engine
         analyzePrices(
           values,
-          "Screenshot candle estimate",
+          "Screenshot chart analysis",
           recent
         );
 
@@ -698,7 +655,6 @@ function analyzeScreenshot() {
     image.src = currentImage;
   });
 }
-
 
 
 /* EXPIRY TIMER */
