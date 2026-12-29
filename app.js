@@ -231,9 +231,10 @@ function calculateIndicators(values) {
   };
 }
 
-/* SCORING ENGINE */
 
-function analyzePrices(values, source) {
+/* SCORING ENGINE - IMPROVED */
+
+function analyzePrices(values, source, candleData = []) {
   if (!Array.isArray(values) || values.length < 15) {
     alert("Analysis ke liye kam az kam 15 price values chahiye.");
     return;
@@ -245,39 +246,76 @@ function analyzePrices(values, source) {
   }
 
   const d = calculateIndicators(values);
-
-  // Each indicator contributes to directional evidence.
   let bullish = 0;
   let bearish = 0;
 
+  // EMA trend
   if (d.ema1 > d.ema2) bullish += 2;
-  else bearish += 2;
+  else if (d.ema1 < d.ema2) bearish += 2;
 
   if (d.ema3 > d.ema4) bullish += 1.5;
-  else bearish += 1.5;
+  else if (d.ema3 < d.ema4) bearish += 1.5;
 
+  // MACD momentum
   if (d.macd.macd > d.macd.signal) bullish += 2;
-  else bearish += 2;
+  else if (d.macd.macd < d.macd.signal) bearish += 2;
 
-  if (d.rsi > 52 && d.rsi < 68) bullish += 1.5;
-  else if (d.rsi < 48 && d.rsi > 32) bearish += 1.5;
-  else if (d.rsi >= 68) bearish += 0.5;
-  else if (d.rsi <= 32) bullish += 0.5;
+  // RSI momentum
+  if (d.rsi > 55 && d.rsi < 70) bullish += 1.5;
+  else if (d.rsi < 45 && d.rsi > 30) bearish += 1.5;
+  else if (d.rsi >= 70) bearish += 0.75;
+  else if (d.rsi <= 30) bullish += 0.75;
+  else if (d.rsi > 50) bullish += 0.35;
+  else if (d.rsi < 50) bearish += 0.35;
 
-  if (d.last > d.previous) bullish += 1;
-  else if (d.last < d.previous) bearish += 1;
+  // Latest price movement
+  if (d.last > d.previous) bullish += 1.25;
+  else if (d.last < d.previous) bearish += 1.25;
 
-  if (d.shortAverage > d.previousAverage) bullish += 1;
-  else if (d.shortAverage < d.previousAverage) bearish += 1;
+  if (d.shortAverage > d.previousAverage) bullish += 1.25;
+  else if (d.shortAverage < d.previousAverage) bearish += 1.25;
+
+  // Recent detected candle directions
+  const recentCandles = candleData.slice(-8);
+
+  recentCandles.forEach((candle, index) => {
+    const weight = 0.65 + index * 0.12;
+    const strength = Math.max(0.25, candle.strength || 0.5);
+    const points = weight * strength;
+
+    if (candle.direction === "bullish") bullish += points;
+    else if (candle.direction === "bearish") bearish += points;
+  });
 
   const difference = bullish - bearish;
-  const direction = difference >= 0 ? "call" : "put";
+  const total = bullish + bearish || 1;
+
+  // Tie-break using recent movement, not an automatic BUY.
+  let direction;
+
+  if (difference > 0.0001) {
+    direction = "call";
+  } else if (difference < -0.0001) {
+    direction = "put";
+  } else {
+    const recentMove = values[values.length - 1] -
+      values[Math.max(0, values.length - 4)];
+
+    if (recentMove > 0) direction = "call";
+    else if (recentMove < 0) direction = "put";
+    else if (recentCandles.length) {
+      direction =
+        recentCandles[recentCandles.length - 1].direction === "bullish"
+          ? "call" : "put";
+    } else {
+      direction = "put";
+    }
+  }
+
   const signal = direction === "call" ? "BUY" : "SELL";
 
-  const total = bullish + bearish || 1;
+  // Technical agreement score, not win probability.
   const agreement = Math.abs(difference) / total;
-
-  // Heuristic technical score, NOT a win probability.
   const confidence = Math.round(
     Math.min(85, 50 + agreement * 35)
   );
@@ -294,9 +332,20 @@ function analyzePrices(values, source) {
   const expiry = Number($("expiry")?.value || 60);
 
   let explanation =
-    signal + " selected from indicator comparison. " +
-    "Bullish score: " + bullish.toFixed(1) +
-    ", bearish score: " + bearish.toFixed(1) + ".";
+    signal + " selected from combined technical evidence. " +
+    "Bullish score: " + bullish.toFixed(2) +
+    ", bearish score: " + bearish.toFixed(2) + ". ";
+
+  explanation += "RSI: " + d.rsi.toFixed(1) +
+    ". Recent candles detected: " + recentCandles.length + ". ";
+
+  if (agreement < 0.15) {
+    explanation += "Directional evidence is very weak.";
+  } else if (agreement < 0.35) {
+    explanation += "Directional evidence is mixed.";
+  } else {
+    explanation += "Directional evidence is more aligned.";
+  }
 
   if (d.rsi >= 70) {
     explanation += " RSI overbought: reversal risk.";
@@ -304,17 +353,12 @@ function analyzePrices(values, source) {
     explanation += " RSI oversold: reversal risk.";
   }
 
-  if (agreement < 0.2) {
-    explanation += " Indicators are conflicting; technical confidence is weak.";
-  } else if (agreement > 0.65) {
-    explanation += " Indicators show stronger directional agreement.";
-  }
-
   setText("signal", signal);
 
   const signalEl = $("signal");
   if (signalEl) {
-    signalEl.className = "signal " + direction + " new-signal-blink";
+    signalEl.className =
+      "signal " + direction + " new-signal-blink";
   }
 
   setText("confidence", "Technical score: " + confidence + "%");
@@ -331,7 +375,8 @@ function analyzePrices(values, source) {
   setText("rsi", d.rsi.toFixed(2));
   setText(
     "macd",
-    d.macd.macd.toFixed(5) + " / " + d.macd.signal.toFixed(5)
+    d.macd.macd.toFixed(5) + " / " +
+    d.macd.signal.toFixed(5)
   );
 
   setText(
@@ -345,7 +390,6 @@ function analyzePrices(values, source) {
   );
 
   setText("trend", trend);
-
   setText(
     "levels",
     d.support.toFixed(5) + " / " + d.resistance.toFixed(5)
@@ -353,8 +397,8 @@ function analyzePrices(values, source) {
 
   setText(
     "pattern",
-    "Bullish: " + bullish.toFixed(1) +
-    " | Bearish: " + bearish.toFixed(1)
+    "Bullish: " + bullish.toFixed(2) +
+    " | Bearish: " + bearish.toFixed(2)
   );
 
   setText("explanation", explanation);
@@ -389,13 +433,21 @@ function analyzePrices(values, source) {
 
   startCountdown(expiry);
 
+  setTimeout(() => {
+    if (signalEl) signalEl.classList.remove("new-signal-blink");
+  }, 5000);
+}
+
+
+
   // Stop blinking after 5 seconds.
   setTimeout(() => {
     if (signalEl) signalEl.classList.remove("new-signal-blink");
   }, 5000);
 }
 
-/* COUNTDOWN BEFORE ANALYSIS */
+
+/* COUNTDOWN BEFORE ANALYSIS - ASYNC FIX */
 
 function runCountdown(callback) {
   if (analysisBusy) return;
@@ -408,183 +460,220 @@ function runCountdown(callback) {
   if (button) button.disabled = true;
   if (manualButton) manualButton.disabled = true;
 
-  const signalEl = $("signal");
   let count = 3;
+
+  async function finishAnalysis() {
+    setText("signal", "ANALYZING...");
+
+    try {
+      await callback();
+    } catch (error) {
+      console.error("Analysis error:", error);
+      alert("Analysis mein error aaya. Dobara try karein.");
+    } finally {
+      analysisBusy = false;
+      if (button) button.disabled = !currentImage;
+      if (manualButton) manualButton.disabled = false;
+    }
+  }
 
   function tick() {
     if (count > 0) {
       setText("signal", String(count));
+
+      const signalEl = $("signal");
       if (signalEl) {
         signalEl.className = "signal countdown-number";
       }
 
       count--;
       setTimeout(tick, 1000);
-      return;
+    } else {
+      setTimeout(finishAnalysis, 300);
     }
-
-    setText("signal", "ANALYZING...");
-
-    setTimeout(() => {
-      try {
-        callback();
-      } finally {
-        setTimeout(() => {
-          analysisBusy = false;
-          if (button && currentImage) button.disabled = false;
-          if (manualButton) manualButton.disabled = false;
-        }, 300);
-      }
-    }, 400);
   }
 
   tick();
 }
 
-/* MANUAL ANALYSIS */
 
-function setupManualAnalysis() {
-  const button = $("manualBtn");
-  if (!button) return;
 
-  button.addEventListener("click", () => {
-    const raw = $("closes")?.value.trim() || "";
 
-    const values = raw
-      .split(/[\s,;]+/)
-      .filter(Boolean)
-      .map(Number);
-
-    if (values.length < 15 || values.some(v => !Number.isFinite(v))) {
-      alert("Kam az kam 15 valid close prices enter karein.");
-      return;
-    }
-
-    runCountdown(() => analyzePrices(values, "Manual prices"));
-  });
-}
-
-/* SCREENSHOT UPLOAD */
-
-function setupImageUpload() {
-  const upload = $("image");
-  if (!upload) return;
-
-  upload.addEventListener("change", event => {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      alert("Valid image select karein.");
-      return;
-    }
-
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      currentImage = reader.result;
-
-      $("preview").src = currentImage;
-      $("preview").style.display = "block";
-      $("analyzeBtn").disabled = false;
-    };
-
-    reader.readAsDataURL(file);
-  });
-
-  $("clearImage")?.addEventListener("click", () => {
-    currentImage = null;
-    $("image").value = "";
-    $("preview").src = "";
-    $("preview").style.display = "none";
-    $("analyzeBtn").disabled = true;
-  });
-
-  $("analyzeBtn")?.addEventListener("click", () => {
-    if (!currentImage) {
-      alert("Pehle screenshot upload karein.");
-      return;
-    }
-
-    runCountdown(analyzeScreenshot);
-  });
-}
-
-/* SCREENSHOT PIXEL ANALYSIS
-   Approximate visual proxy only; not true OHLC candles.
-*/
+/* SCREENSHOT ANALYSIS - CANDLE STRUCTURE DETECTION */
 
 function analyzeScreenshot() {
-  if (!currentImage) return;
+  if (!currentImage) return Promise.resolve();
 
-  const image = new Image();
+  return new Promise((resolve, reject) => {
+    const image = new Image();
 
-  image.onload = () => {
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
+    image.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d", {
+          willReadFrequently: true
+        });
 
-    const width = Math.min(image.width, 1000);
-    const scale = width / image.width;
-    const height = Math.round(image.height * scale);
+        const width = Math.min(image.width, 1400);
+        const scale = width / image.width;
+        const height = Math.round(image.height * scale);
 
-    canvas.width = width;
-    canvas.height = height;
-    ctx.drawImage(image, 0, 0, width, height);
+        canvas.width = width;
+        canvas.height = height;
+        ctx.drawImage(image, 0, 0, width, height);
 
-    const pixels = ctx.getImageData(0, 0, width, height).data;
-    const buckets = 60;
+        const pixels = ctx.getImageData(
+          0, 0, width, height
+        ).data;
 
-    const sums = Array(buckets).fill(0);
-    const counts = Array(buckets).fill(0);
+        const startX = Math.floor(width * 0.04);
+        const endX = Math.floor(width * 0.98);
+        const startY = Math.floor(height * 0.10);
+        const endY = Math.floor(height * 0.86);
 
-    for (let x = 0; x < width; x++) {
-      const bucket = Math.min(
-        buckets - 1,
-        Math.floor(x / width * buckets)
-      );
+        const columns = [];
 
-      for (let y = 0; y < height; y++) {
-        const index = (y * width + x) * 4;
+        for (let x = startX; x < endX; x++) {
+          let green = 0;
+          let red = 0;
+          let minY = height;
+          let maxY = 0;
 
-        const r = pixels[index];
-        const g = pixels[index + 1];
-        const b = pixels[index + 2];
+          for (let y = startY; y < endY; y++) {
+            const i = (y * width + x) * 4;
 
-        const green = g > r * 1.25 && g > b * 1.1 && g > 90;
-        const red = r > g * 1.35 && r > b * 1.15 && r > 100;
+            const r = pixels[i];
+            const g = pixels[i + 1];
+            const b = pixels[i + 2];
 
-        if (green || red) {
-          sums[bucket] += y;
-          counts[bucket]++;
+            const isGreen =
+              g > 75 && g > r * 1.18 && g > b * 1.08;
+
+            const isRed =
+              r > 85 && r > g * 1.18 && r > b * 1.12;
+
+            if (isGreen || isRed) {
+              if (isGreen) green++;
+              if (isRed) red++;
+
+              minY = Math.min(minY, y);
+              maxY = Math.max(maxY, y);
+            }
+          }
+
+          columns.push({
+            x,
+            green,
+            red,
+            minY,
+            maxY,
+            active: green + red >= 1
+          });
         }
+
+        // Group nearby coloured columns into candle candidates.
+        const groups = [];
+        let current = null;
+
+        columns.forEach(column => {
+          if (!column.active) {
+            return;
+          }
+
+          if (!current || column.x - current.lastX > 3) {
+            current = {
+              firstX: column.x,
+              lastX: column.x,
+              green: 0,
+              red: 0,
+              minY: height,
+              maxY: 0,
+              width: 0
+            };
+
+            groups.push(current);
+          }
+
+          current.lastX = column.x;
+          current.green += column.green;
+          current.red += column.red;
+          current.minY = Math.min(current.minY, column.minY);
+          current.maxY = Math.max(current.maxY, column.maxY);
+          current.width = current.lastX - current.firstX + 1;
+        });
+
+        const candles = groups
+          .filter(group =>
+            group.width <= 18 &&
+            group.green + group.red >= 3 &&
+            group.maxY > group.minY
+          )
+          .map(group => {
+            const total = group.green + group.red;
+
+            const direction =
+              group.green >= group.red ? "bullish" : "bearish";
+
+            const colourStrength =
+              Math.abs(group.green - group.red) / total;
+
+            const closeY = direction === "bullish"
+              ? group.minY
+              : group.maxY;
+
+            return {
+              direction,
+              strength: Math.max(0.25, colourStrength),
+              close: height - closeY,
+              range: group.maxY - group.minY
+            };
+          });
+
+        if (candles.length < 15) {
+          alert(
+            "Kam az kam 15 candle-like structures detect nahi huay. " +
+            "Chart ko bara aur clear karke screenshot lein."
+          );
+          resolve();
+          return;
+        }
+
+        const recent = candles.slice(-60);
+
+        const values = recent.map(candle => candle.close);
+
+        if (
+          values.length < 15 ||
+          values.some(value => !Number.isFinite(value))
+        ) {
+          alert("Screenshot data valid nahi mila.");
+          resolve();
+          return;
+        }
+
+        analyzePrices(
+          values,
+          "Screenshot candle estimate",
+          recent
+        );
+
+        resolve();
+
+      } catch (error) {
+        reject(error);
       }
-    }
+    };
 
-    const values = [];
+    image.onerror = () => {
+      reject(new Error("Screenshot read nahi ho saka."));
+    };
 
-    for (let i = 0; i < buckets; i++) {
-      if (counts[i] > 0) {
-        values.push(height - sums[i] / counts[i]);
-      }
-    }
-
-    if (values.length < 15) {
-      alert(
-        "Screenshot se enough chart data detect nahi hua. " +
-        "Chart ko crop karke dobara try karein ya manual prices use karein."
-      );
-      return;
-    }
-
-    analyzePrices(values, "Screenshot pixels (approximate)");
-  };
-
-  image.onerror = () => {
-    alert("Screenshot read nahi ho saka. Dobara upload karein.");
-  };
-
-  image.src = currentImage;
+    image.src = currentImage;
+  });
 }
+
+
+
 
 /* EXPIRY TIMER */
 
