@@ -1,6 +1,7 @@
+
 /* =========================================================
    TRADE WITH ABDULLAH BOT
-   Complete app.js - Compatible with supplied index.html
+   BUY / SELL ONLY + OTC PAIRS
    License + Screenshot + Manual Analysis + History + Stats
 ========================================================= */
 
@@ -18,16 +19,36 @@ const HISTORY_KEY = "aqb_final_history";
 const LICENSE_KEY = "awq_license_key";
 const SETTINGS_KEY = "aqb_settings";
 
+/* OTC FOREX PAIRS ONLY */
+
 const PAIRS = [
-  "EUR/USD OTC", "GBP/USD OTC", "GBP/JPY OTC",
-  "GBP/NZD OTC", "EUR/GBP OTC", "EUR/JPY OTC",
-  "EUR/AUD OTC", "EUR/CAD OTC", "AUD/USD OTC",
-  "AUD/JPY OTC", "AUD/CAD OTC", "AUD/NZD OTC",
-  "NZD/USD OTC", "NZD/JPY OTC", "NZD/CAD OTC",
-  "USD/JPY OTC", "USD/CHF OTC", "USD/CAD OTC",
-  "CAD/JPY OTC", "CHF/JPY OTC", "GBP/JPY",
-  "EUR/USD", "GBP/USD", "USD/JPY",
-  "Gold", "Silver", "Bitcoin", "Ethereum"
+  "AUD/CAD OTC", "AUD/CHF OTC", "AUD/JPY OTC",
+  "AUD/NZD OTC", "AUD/USD OTC",
+  "CAD/CHF OTC", "CAD/JPY OTC",
+  "CHF/JPY OTC",
+  "EUR/AUD OTC", "EUR/CAD OTC", "EUR/CHF OTC",
+  "EUR/GBP OTC", "EUR/JPY OTC", "EUR/NZD OTC",
+  "EUR/USD OTC",
+  "GBP/AUD OTC", "GBP/CAD OTC", "GBP/CHF OTC",
+  "GBP/JPY OTC", "GBP/NZD OTC", "GBP/USD OTC",
+  "NZD/CAD OTC", "NZD/CHF OTC", "NZD/JPY OTC",
+  "NZD/USD OTC",
+  "USD/CAD OTC", "USD/CHF OTC", "USD/JPY OTC",
+
+  "EUR/TRY OTC", "USD/BRL OTC", "USD/MXN OTC",
+  "USD/PKR OTC", "USD/INR OTC", "USD/BDT OTC",
+  "USD/EGP OTC", "USD/ARS OTC", "USD/CLP OTC",
+  "USD/COP OTC", "USD/IDR OTC", "USD/NGN OTC",
+  "USD/ZAR OTC", "USD/THB OTC", "USD/VND OTC",
+
+  "EUR/SGD OTC", "EUR/HUF OTC", "EUR/PLN OTC",
+  "EUR/CZK OTC", "EUR/RON OTC", "EUR/MXN OTC",
+  "EUR/ZAR OTC", "EUR/INR OTC",
+  "GBP/SGD OTC", "GBP/TRY OTC", "GBP/PLN OTC",
+  "GBP/ZAR OTC", "GBP/MXN OTC",
+  "AUD/SGD OTC", "AUD/PLN OTC",
+  "NZD/SGD OTC", "CAD/SGD OTC",
+  "CHF/SGD OTC"
 ];
 
 let history = [];
@@ -69,19 +90,9 @@ function setText(id, value) {
   if (el) el.textContent = value;
 }
 
-function setHTML(id, value) {
-  const el = $(id);
-  if (el) el.innerHTML = value;
-}
-
 function numberSetting(id, fallback) {
   const value = Number(settings[id]);
   return Number.isFinite(value) && value > 0 ? value : fallback;
-}
-
-function average(values) {
-  if (!values.length) return 0;
-  return values.reduce((a, b) => a + b, 0) / values.length;
 }
 
 function dateValue(value) {
@@ -99,12 +110,13 @@ function escapeHTML(value) {
   })[char]);
 }
 
-/* ---------------- PAIRS ---------------- */
+/* ---------------- OTC PAIRS ---------------- */
 
 function setupPairs() {
   const select = $("pair");
   if (!select) return;
 
+  const oldPair = select.value;
   select.innerHTML = "";
 
   PAIRS.forEach(pair => {
@@ -114,17 +126,23 @@ function setupPairs() {
     select.appendChild(option);
   });
 
-  select.value = "EUR/USD OTC";
+  select.value = PAIRS.includes(oldPair)
+    ? oldPair
+    : "EUR/USD OTC";
 
-  $("pairSearch").addEventListener("input", () => {
-    const query = $("pairSearch").value.toLowerCase().trim();
+  const search = $("pairSearch");
 
-    const match = PAIRS.find(pair =>
-      pair.toLowerCase().includes(query)
-    );
+  if (search) {
+    search.addEventListener("input", () => {
+      const query = search.value.toLowerCase().trim();
 
-    if (match) select.value = match;
-  });
+      const match = PAIRS.find(pair =>
+        pair.toLowerCase().includes(query)
+      );
+
+      if (match) select.value = match;
+    });
+  }
 }
 
 /* ---------------- TABS ---------------- */
@@ -182,26 +200,34 @@ function calculateRSI(values, period) {
 
   if (losses === 0) return 100;
 
-  const rs = (gains / period) / (losses / period);
+  if (gains === 0) return 0;
+
+  const rs = gains / losses;
   return 100 - (100 / (1 + rs));
 }
 
 function calculateMACD(values) {
-  const fast = calculateEMA(values, numberSetting("macdFast", 12));
-  const slow = calculateEMA(values, numberSetting("macdSlow", 26));
-  const macd = fast - slow;
+  const fastPeriod = numberSetting("macdFast", 12);
+  const slowPeriod = numberSetting("macdSlow", 26);
+  const signalPeriod = numberSetting("macdSignal", 9);
 
   const differences = [];
 
   for (let i = 1; i < values.length; i++) {
+    const part = values.slice(0, i + 1);
+
     differences.push(
-      calculateEMA(values.slice(0, i + 1), numberSetting("macdFast", 12)) -
-      calculateEMA(values.slice(0, i + 1), numberSetting("macdSlow", 26))
+      calculateEMA(part, fastPeriod) -
+      calculateEMA(part, slowPeriod)
     );
   }
 
+  const macd = differences.length
+    ? differences[differences.length - 1]
+    : 0;
+
   const signal = differences.length
-    ? calculateEMA(differences, numberSetting("macdSignal", 9))
+    ? calculateEMA(differences, signalPeriod)
     : 0;
 
   return { macd, signal };
@@ -235,26 +261,33 @@ function calculateIndicators(values) {
   if (macd.macd > macd.signal) score++;
   else if (macd.macd < macd.signal) score--;
 
-  if (values[values.length - 1] > values[values.length - 2]) score += 0.5;
-  else score -= 0.5;
+  if (rsi >= 50 && rsi < 70) score += 0.5;
+  else if (rsi > 30 && rsi < 50) score -= 0.5;
+  else if (rsi >= 70) score -= 0.5;
+  else if (rsi <= 30) score += 0.5;
 
-  if (rsi > 50 && rsi < 70) score += 0.5;
-  if (rsi < 50 && rsi > 30) score -= 0.5;
+  const last = values[values.length - 1];
+  const previous = values[values.length - 2];
+
+  if (last > previous) score += 0.5;
+  else if (last < previous) score -= 0.5;
+
+  const shortAverage = values.slice(-5).reduce((a, b) => a + b, 0) / 5;
+  const previousAverage = values.slice(-10, -5).reduce((a, b) => a + b, 0) / 5;
+
+  if (shortAverage > previousAverage) score += 0.5;
+  else if (shortAverage < previousAverage) score -= 0.5;
 
   return {
-    rsi,
-    ema1,
-    ema2,
-    ema3,
-    ema4,
-    macd,
-    support,
-    resistance,
-    score
+    rsi, ema1, ema2, ema3, ema4,
+    macd, support, resistance, score,
+    last, previous,
+    shortAverage,
+    previousAverage
   };
 }
 
-/* ---------------- SIGNAL ANALYSIS ---------------- */
+/* ---------------- BUY / SELL ANALYSIS ---------------- */
 
 function analyzePrices(values, source) {
   if (!Array.isArray(values) || values.length < 15) {
@@ -269,20 +302,35 @@ function analyzePrices(values, source) {
 
   const data = calculateIndicators(values);
 
-  let signal = "WAIT";
-  let direction = "wait";
+  /*
+    WAIT REMOVED.
+    Direction is selected using indicator score.
+    If score is neutral, short-term momentum is used.
+  */
 
-  if (data.score >= 2) {
-    signal = "CALL";
+  let direction;
+
+  if (data.score > 0) {
     direction = "call";
-  } else if (data.score <= -2) {
-    signal = "PUT";
+  } else if (data.score < 0) {
+    direction = "put";
+  } else if (data.shortAverage > data.previousAverage) {
+    direction = "call";
+  } else if (data.shortAverage < data.previousAverage) {
+    direction = "put";
+  } else if (data.last >= data.previous) {
+    direction = "call";
+  } else {
     direction = "put";
   }
 
+  const signal = direction === "call" ? "BUY" : "SELL";
+
+  const strength = Math.min(4, Math.abs(data.score));
+
   const confidence = Math.min(
-    88,
-    Math.max(50, Math.round(50 + Math.abs(data.score) * 9))
+    85,
+    Math.max(50, Math.round(50 + strength * 8))
   );
 
   let trend = "Sideways / Weak";
@@ -298,36 +346,40 @@ function analyzePrices(values, source) {
 
   let explanation = "";
 
-  if (signal === "CALL") {
+  if (signal === "BUY") {
     explanation =
-      "Indicators mein bullish pressure nazar aa raha hai. EMA aur MACD ki direction positive hai. CALL sirf tab consider karo jab chart par confirmation bhi mile.";
-  } else if (signal === "PUT") {
-    explanation =
-      "Indicators mein bearish pressure nazar aa raha hai. EMA aur MACD ki direction negative hai. PUT sirf tab consider karo jab chart par confirmation bhi mile.";
+      "BUY direction selected. Technical score bullish side par hai. " +
+      "Entry se pehle chart par candle confirmation zaroor check karein.";
   } else {
     explanation =
-      "Indicators ek doosre ko clear confirmation nahi de rahe. Is waqt WAIT behtar hai. Strong direction ka intezar karo.";
+      "SELL direction selected. Technical score bearish side par hai. " +
+      "Entry se pehle chart par candle confirmation zaroor check karein.";
   }
 
   if (data.rsi >= 70) {
-    explanation += " RSI overbought zone mein hai.";
+    explanation += " RSI overbought zone mein hai; reversal ka risk ho sakta hai.";
   } else if (data.rsi <= 30) {
-    explanation += " RSI oversold zone mein hai.";
+    explanation += " RSI oversold zone mein hai; reversal ka risk ho sakta hai.";
+  }
+
+  if (Math.abs(data.score) < 1) {
+    explanation += " Indicators weak hain; is signal ka confidence low hai.";
   }
 
   setText("signal", signal);
   $("signal").className = "signal " + direction;
 
-  setText("confidence", "Analysis score: " + confidence + "%");
+  setText("confidence", "Technical score: " + confidence + "%");
   $("confidenceBar").style.width = confidence + "%";
 
   setText(
     "summary",
     pair + " | " + source + " | " +
-    values.length + " candles analyzed"
+    values.length + " values analyzed"
   );
 
   setText("rsi", data.rsi.toFixed(2));
+
   setText(
     "macd",
     data.macd.macd.toFixed(5) + " / " +
@@ -518,7 +570,7 @@ function analyzeScreenshot() {
     if (values.length < 15) {
       alert(
         "Screenshot se candles clear detect nahi huay. " +
-        "Chart ko crop karein ya manual close prices use karein."
+        "Chart crop karein ya manual close prices use karein."
       );
       return;
     }
@@ -603,6 +655,7 @@ function setupResultButtons() {
 
 function renderHistory() {
   const container = $("historyTable");
+  if (!container) return;
 
   if (!history.length) {
     container.textContent = "No records yet.";
@@ -808,7 +861,7 @@ async function verifyLicense(key, activate = false) {
   if (!key) {
     if (message) message.textContent = "License key enter karein.";
     return false;
-  }
+     }
 
   if (message) {
     message.textContent = "License server se connection ho raha hai...";
@@ -847,8 +900,7 @@ async function verifyLicense(key, activate = false) {
 
     localStorage.setItem(LICENSE_KEY, key);
 
-    $("licenseGate").style 
-    $("licenseGate").style.display = "none";
+     $("licenseGate").style.display = "none";
     document.body.classList.remove("locked");
 
     setText("licenseStatus", "Lifetime license verified successfully.");
@@ -879,7 +931,7 @@ function setupLicense() {
   $("licenseKey").addEventListener("keydown", event => {
     if (event.key === "Enter") {
       verifyLicense($("licenseKey").value, true);
-    }
+       }
   });
 
   $("checkLicense").addEventListener("click", async () => {
@@ -905,6 +957,8 @@ function setupLicense() {
   }
 }
 
+/* ---------------- START APP ---------------- */
+
 function startApp() {
   setupPairs();
   setupTabs();
@@ -914,8 +968,7 @@ function startApp() {
   setupHistoryButtons();
   setupSettings();
   setupLicense();
-
-  renderHistory();
+   renderHistory();
   updateStats();
 }
 
