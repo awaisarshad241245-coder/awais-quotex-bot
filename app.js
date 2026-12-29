@@ -19,37 +19,58 @@ const HISTORY_KEY = "aqb_final_history";
 const LICENSE_KEY = "awq_license_key";
 const SETTINGS_KEY = "aqb_settings";
 
-/* OTC FOREX PAIRS ONLY */
+
+/* QUOTEX OTC + LIVE CURRENCY PAIRS */
 
 const PAIRS = [
-  "AUD/CAD OTC", "AUD/CHF OTC", "AUD/JPY OTC",
-  "AUD/NZD OTC", "AUD/USD OTC",
-  "CAD/CHF OTC", "CAD/JPY OTC",
-  "CHF/JPY OTC",
-  "EUR/AUD OTC", "EUR/CAD OTC", "EUR/CHF OTC",
-  "EUR/GBP OTC", "EUR/JPY OTC", "EUR/NZD OTC",
-  "EUR/USD OTC",
-  "GBP/AUD OTC", "GBP/CAD OTC", "GBP/CHF OTC",
-  "GBP/JPY OTC", "GBP/NZD OTC", "GBP/USD OTC",
-  "NZD/CAD OTC", "NZD/CHF OTC", "NZD/JPY OTC",
+  // OTC PAIRS
+  "USD/ZAR OTC",
   "NZD/USD OTC",
-  "USD/CAD OTC", "USD/CHF OTC", "USD/JPY OTC",
+  "EUR/NZD OTC",
+  "NZD/JPY OTC",
+  "EUR/GBP OTC",
+  "NZD/CAD OTC",
+  "USD/COP OTC",
+  "USD/IDR OTC",
+  "USD/MXN OTC",
+  "USD/PHP OTC",
+  "GBP/NZD OTC",
+  "USD/ARS OTC",
+  "USD/DZD OTC",
+  "USD/BRL OTC",
+  "NZD/CHF OTC",
+  "USD/BDT OTC",
+  "USD/EGP OTC",
+  "USD/NGN OTC",
+  "USD/PKR OTC",
+  "USD/INR OTC",
+  "AUD/NZD OTC",
+  "CAD/CHF OTC",
 
-  "EUR/TRY OTC", "USD/BRL OTC", "USD/MXN OTC",
-  "USD/PKR OTC", "USD/INR OTC", "USD/BDT OTC",
-  "USD/EGP OTC", "USD/ARS OTC", "USD/CLP OTC",
-  "USD/COP OTC", "USD/IDR OTC", "USD/NGN OTC",
-  "USD/ZAR OTC", "USD/THB OTC", "USD/VND OTC",
-
-  "EUR/SGD OTC", "EUR/HUF OTC", "EUR/PLN OTC",
-  "EUR/CZK OTC", "EUR/RON OTC", "EUR/MXN OTC",
-  "EUR/ZAR OTC", "EUR/INR OTC",
-  "GBP/SGD OTC", "GBP/TRY OTC", "GBP/PLN OTC",
-  "GBP/ZAR OTC", "GBP/MXN OTC",
-  "AUD/SGD OTC", "AUD/PLN OTC",
-  "NZD/SGD OTC", "CAD/SGD OTC",
-  "CHF/SGD OTC"
+  // LIVE PAIRS
+  "EUR/JPY",
+  "EUR/USD",
+  "GBP/JPY",
+  "AUD/JPY",
+  "CAD/JPY",
+  "CHF/JPY",
+  "EUR/AUD",
+  "AUD/CAD",
+  "AUD/CHF",
+  "EUR/CAD",
+  "EUR/CHF",
+  "GBP/USD",
+  "USD/CAD",
+  "AUD/USD",
+  "GBP/AUD",
+  "GBP/CAD",
+  "GBP/CHF",
+  "USD/CHF",
+  "USD/JPY"
 ];
+
+
+ 
 
 let history = [];
 let settings = {};
