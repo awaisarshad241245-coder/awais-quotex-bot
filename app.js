@@ -489,8 +489,7 @@ function runCountdown(callback) {
 
 
 
-
-/* SCREENSHOT ANALYSIS - CANDLE STRUCTURE DETECTION */
+/* IMPROVED SCREENSHOT CANDLE ANALYZER */
 
 function analyzeScreenshot() {
   if (!currentImage) return Promise.resolve();
@@ -505,25 +504,28 @@ function analyzeScreenshot() {
           willReadFrequently: true
         });
 
-        const width = Math.min(image.width, 1400);
+        const width = Math.min(image.width, 1600);
         const scale = width / image.width;
         const height = Math.round(image.height * scale);
 
         canvas.width = width;
         canvas.height = height;
+
         ctx.drawImage(image, 0, 0, width, height);
 
         const pixels = ctx.getImageData(
           0, 0, width, height
         ).data;
 
-        const startX = Math.floor(width * 0.04);
-        const endX = Math.floor(width * 0.98);
-        const startY = Math.floor(height * 0.10);
-        const endY = Math.floor(height * 0.86);
+        // Visible chart area
+        const startX = Math.floor(width * 0.03);
+        const endX = Math.floor(width * 0.99);
+        const startY = Math.floor(height * 0.08);
+        const endY = Math.floor(height * 0.90);
 
         const columns = [];
 
+        // Detect red and green candle pixels
         for (let x = startX; x < endX; x++) {
           let green = 0;
           let red = 0;
@@ -538,10 +540,14 @@ function analyzeScreenshot() {
             const b = pixels[i + 2];
 
             const isGreen =
-              g > 75 && g > r * 1.18 && g > b * 1.08;
+              g > 55 &&
+              g > r * 1.10 &&
+              g > b * 1.04;
 
             const isRed =
-              r > 85 && r > g * 1.18 && r > b * 1.12;
+              r > 55 &&
+              r > g * 1.10 &&
+              r > b * 1.04;
 
             if (isGreen || isRed) {
               if (isGreen) green++;
@@ -562,16 +568,14 @@ function analyzeScreenshot() {
           });
         }
 
-        // Group nearby coloured columns into candle candidates.
+        // Group nearby coloured columns
         const groups = [];
         let current = null;
 
         columns.forEach(column => {
-          if (!column.active) {
-            return;
-          }
+          if (!column.active) return;
 
-          if (!current || column.x - current.lastX > 3) {
+          if (!current || column.x - current.lastX > 4) {
             current = {
               firstX: column.x,
               lastX: column.x,
@@ -588,29 +592,43 @@ function analyzeScreenshot() {
           current.lastX = column.x;
           current.green += column.green;
           current.red += column.red;
-          current.minY = Math.min(current.minY, column.minY);
-          current.maxY = Math.max(current.maxY, column.maxY);
-          current.width = current.lastX - current.firstX + 1;
+
+          current.minY = Math.min(
+            current.minY,
+            column.minY
+          );
+
+          current.maxY = Math.max(
+            current.maxY,
+            column.maxY
+          );
+
+          current.width =
+            current.lastX - current.firstX + 1;
         });
 
+        // Convert groups into estimated candles
         const candles = groups
           .filter(group =>
-            group.width <= 18 &&
-            group.green + group.red >= 3 &&
-            group.maxY > group.minY
+            group.width <= 28 &&
+            group.green + group.red >= 2 &&
+            group.maxY - group.minY >= 2
           )
           .map(group => {
             const total = group.green + group.red;
 
             const direction =
-              group.green >= group.red ? "bullish" : "bearish";
+              group.green >= group.red
+                ? "bullish"
+                : "bearish";
 
             const colourStrength =
               Math.abs(group.green - group.red) / total;
 
-            const closeY = direction === "bullish"
-              ? group.minY
-              : group.maxY;
+            const closeY =
+              direction === "bullish"
+                ? group.minY
+                : group.maxY;
 
             return {
               direction,
@@ -620,21 +638,28 @@ function analyzeScreenshot() {
             };
           });
 
-        if (candles.length < 15) {
+        // Minimum 8 detected candles
+        if (candles.length < 8) {
           alert(
-            "Kam az kam 15 candle-like structures detect nahi huay. " +
-            "Chart ko bara aur clear karke screenshot lein."
+            "Sirf " + candles.length +
+            " candle structures detect huay. " +
+            "Kam az kam 8 clear candles zaroori hain. " +
+            "Chart ko clear rakhein aur dobara try karein."
           );
+
           resolve();
           return;
         }
 
+        // Use maximum 60 visible candles
         const recent = candles.slice(-60);
 
-        const values = recent.map(candle => candle.close);
+        const values = recent.map(
+          candle => candle.close
+        );
 
         if (
-          values.length < 15 ||
+          values.length < 8 ||
           values.some(value => !Number.isFinite(value))
         ) {
           alert("Screenshot data valid nahi mila.");
@@ -642,6 +667,7 @@ function analyzeScreenshot() {
           return;
         }
 
+        // Full detected history goes into analysis
         analyzePrices(
           values,
           "Screenshot candle estimate",
@@ -656,15 +682,14 @@ function analyzeScreenshot() {
     };
 
     image.onerror = () => {
-      reject(new Error("Screenshot read nahi ho saka."));
+      reject(
+        new Error("Screenshot read nahi ho saka.")
+      );
     };
 
     image.src = currentImage;
   });
 }
-
-
-
 
 /* EXPIRY TIMER */
 
