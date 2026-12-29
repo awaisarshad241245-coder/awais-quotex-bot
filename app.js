@@ -1039,32 +1039,17 @@ function setupLicense() {
 /* START APP - SAFE INITIALIZATION */
 
 function startApp() {
-  setupSignalStyle();
-  setupPairs();
-  setupTabs();
-
-  // License setup must run even if analyzer functions are missing.
+  // License must initialize first.
   setupLicense();
 
-  if (typeof setupManualAnalysis === "function") {
-    setupManualAnalysis();
-  }
-
-  if (typeof setupImageUpload === "function") {
-    setupImageUpload();
-  }
-
-  setupResultButtons();
-  setupHistoryButtons();
-  setupSettings();
-
-  renderHistory();
-  updateStats();
+  if (typeof setupSignalStyle === "function") setupSignalStyle();
+  if (typeof setupPairs === "function") setupPairs();
+  if (typeof setupTabs === "function") setupTabs();
+  if (typeof setupManualAnalysis === "function") setupManualAnalysis();
+  if (typeof setupImageUpload === "function") setupImageUpload();
+  if (typeof setupResultButtons === "function") setupResultButtons();
+  if (typeof setupHistoryButtons === "function") setupHistoryButtons();
+  if (typeof setupSettings === "function") setupSettings();
+  if (typeof renderHistory === "function") renderHistory();
+  if (typeof updateStats === "function") updateStats();
 }
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", startApp);
-} else {
-  startApp();
-}
-
