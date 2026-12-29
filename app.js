@@ -491,6 +491,7 @@ function runCountdown(callback) {
 
 /* IMPROVED SCREENSHOT CANDLE ANALYZER */
 
+
 function analyzeScreenshot() {
   if (!currentImage) return Promise.resolve();
 
@@ -504,20 +505,22 @@ function analyzeScreenshot() {
           willReadFrequently: true
         });
 
-        const width = Math.min(image.width, 1600);
+        if (!ctx) {
+          throw new Error("Canvas available nahi hai.");
+        }
+
+        const width = Math.min(image.width, 1800);
         const scale = width / image.width;
         const height = Math.round(image.height * scale);
 
         canvas.width = width;
         canvas.height = height;
-
         ctx.drawImage(image, 0, 0, width, height);
 
         const pixels = ctx.getImageData(
           0, 0, width, height
         ).data;
 
-        // Visible chart area
         const startX = Math.floor(width * 0.03);
         const endX = Math.floor(width * 0.99);
         const startY = Math.floor(height * 0.08);
@@ -525,7 +528,7 @@ function analyzeScreenshot() {
 
         const columns = [];
 
-        // Detect red and green candle pixels
+        // Detect coloured candle pixels, ignoring grey/black.
         for (let x = startX; x < endX; x++) {
           let green = 0;
           let red = 0;
@@ -534,20 +537,19 @@ function analyzeScreenshot() {
 
           for (let y = startY; y < endY; y++) {
             const i = (y * width + x) * 4;
-
             const r = pixels[i];
             const g = pixels[i + 1];
             const b = pixels[i + 2];
 
             const isGreen =
-              g > 55 &&
-              g > r * 1.10 &&
-              g > b * 1.04;
+              g > 45 &&
+              g > r * 1.15 &&
+              g > b * 1.08;
 
             const isRed =
-              r > 55 &&
-              r > g * 1.10 &&
-              r > b * 1.04;
+              r > 45 &&
+              r > g * 1.15 &&
+              r > b * 1.08;
 
             if (isGreen || isRed) {
               if (isGreen) green++;
@@ -564,102 +566,84 @@ function analyzeScreenshot() {
             red,
             minY,
             maxY,
-            active: green + red >= 1
+            count: green + red
           });
         }
 
-        // Group nearby coloured columns
+        // Group neighbouring coloured columns.
         const groups = [];
-        let current = null;
+        let group = null;
 
-        columns.forEach(column => {
-          if (!column.active) return;
+        for (const col of columns) {
+          if (col.count < 2) continue;
 
-          if (!current || column.x - current.lastX > 4) {
-            current = {
-              firstX: column.x,
-              lastX: column.x,
+          if (!group || col.x - group.lastX > 3) {
+            group = {
+              firstX: col.x,
+              lastX: col.x,
               green: 0,
               red: 0,
               minY: height,
               maxY: 0,
-              width: 0
+              pixels: 0
             };
-
-            groups.push(current);
+            groups.push(group);
           }
 
-          current.lastX = column.x;
-          current.green += column.green;
-          current.red += column.red;
+          group.lastX = col.x;
+          group.green += col.green;
+          group.red += col.red;
+          group.pixels += col.count;
+          group.minY = Math.min(group.minY, col.minY);
+          group.maxY = Math.max(group.maxY, col.maxY);
+        }
 
-          current.minY = Math.min(
-            current.minY,
-            column.minY
-          );
-
-          current.maxY = Math.max(
-            current.maxY,
-            column.maxY
-          );
-
-          current.width =
-            current.lastX - current.firstX + 1;
-        });
-
-        // Convert groups into estimated candles
+        // Estimate individual candle structures.
         const candles = groups
-          .filter(group =>
-            group.width <= 28 &&
-            group.green + group.red >= 2 &&
-            group.maxY - group.minY >= 2
-          )
-          .map(group => {
-            const total = group.green + group.red;
+          .filter(g => {
+            const w = g.lastX - g.firstX + 1;
+            const h = g.maxY - g.minY;
 
-            const direction =
-              group.green >= group.red
-                ? "bullish"
-                : "bearish";
-
-            const colourStrength =
-              Math.abs(group.green - group.red) / total;
-
-            const closeY =
-              direction === "bullish"
-                ? group.minY
-                : group.maxY;
+            return (
+              w >= 1 &&
+              w <= 40 &&
+              g.pixels >= 3 &&
+              h >= 3
+            );
+          })
+          .map(g => {
+            const total = g.green + g.red;
+            const bullish = g.green >= g.red;
 
             return {
-              direction,
-              strength: Math.max(0.25, colourStrength),
-              close: height - closeY,
-              range: group.maxY - group.minY
+              direction: bullish ? "bullish" : "bearish",
+              strength: Math.abs(g.green - g.red) /
+                Math.max(1, total),
+              close: height - Math.round(
+                (g.minY + g.maxY) / 2
+              ),
+              range: g.maxY - g.minY
             };
           });
 
-   
-        // Dynamic candle detection
-const minimumCandles = 3;
+        if (candles.length < 3) {
+          alert(
+            "Chart ki candles detect nahi ho sakin. " +
+            "Chart area aur candle colours check karein."
+          );
+          resolve();
+          return;
+        }
 
-if (candles.length < minimumCandles) {
-  alert("Chart ki clear candles detect nahi huin. Behtar screenshot dein.");
-  resolve();
-  return;
-}
+        const recent = candles.slice(-60);
+        const values = recent.map(c => c.close);
 
-const recent = candles.slice(-60);
-const values = recent.map(candle => candle.close);
+        if (values.some(v => !Number.isFinite(v))) {
+          alert("Screenshot analysis data valid nahi hai.");
+          resolve();
+          return;
+        }
 
-if (
-  values.length < minimumCandles ||
-  values.some(value => !Number.isFinite(value))
-) {
-  alert("Screenshot data valid nahi mila.");
-  resolve();
-  return;
-}
-        // Full detected history goes into analysis
         analyzePrices(
           values,
           "Screenshot candle estimate",
@@ -674,14 +658,13 @@ if (
     };
 
     image.onerror = () => {
-      reject(
-        new Error("Screenshot read nahi ho saka.")
-      );
+      reject(new Error("Screenshot read nahi ho saka."));
     };
 
     image.src = currentImage;
   });
 }
+
 
 /* EXPIRY TIMER */
 
